@@ -2,3 +2,5 @@ packages:
   - apps/*
 storeDir: .cache/pnpm-store
 minimumReleaseAgeStrict: true
+allowBuilds:
+  tesseract.js: false

@@ -1,0 +1,15 @@
+English OCR assets
+
+The browser worker from Tesseract.js 7.0.0 and the scalar LSTM WebAssembly
+core from tesseract.js-core 7.0.0 are distributed under Apache License 2.0.
+Their source repositories are https://github.com/naptha/tesseract.js and
+https://github.com/naptha/tesseract.js-core. Third-party notices shipped
+with the worker are in worker.min.js.LICENSE.txt in this directory.
+
+The English model is 4.0.0_best_int/eng.traineddata.gz from
+@tesseract.js-data/eng 1.0.0. The package declares MIT. The model is an
+integerized derivative of Tesseract's Apache License 2.0 tessdata_best,
+distributed by https://github.com/naptha/tessdata.
+Upstream model source: https://github.com/tesseract-ocr/tessdata_best.
+
+The Apache License 2.0 text is in Apache-2.0.txt in this directory.
