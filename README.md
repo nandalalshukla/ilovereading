@@ -28,4 +28,5 @@ To use an existing compatible Chromium, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to 
 
 1. Read [AGENTS.md](AGENTS.md) and the [specification index](docs/README.md).
 2. Read the [current milestone and test evidence](docs/STATUS.md) and the [roadmap](docs/IMPLEMENTATION_PLAN.md).
-3. Extend the current milestone in a focused commit. Update status with requirement and test IDs, the commands and browsers used, any unresolved results, and the next task. Record durable technical decisions in `docs/adr/`.
+3. For parallel work, check [the agent assignments and resume points](docs/agents/README.md) before taking ownership of files.
+4. Extend the current milestone in a focused commit. Update status with requirement and test IDs, the commands and browsers used, any unresolved results, and the next task. Record durable technical decisions in `docs/adr/`.

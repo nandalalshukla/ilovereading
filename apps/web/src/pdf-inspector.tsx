@@ -1,8 +1,16 @@
 import { lazy, Suspense, useState } from 'react';
 import type { ChangeEvent } from 'react';
+
 const OpenedPdf = lazy(() => import('./opened-pdf'));
 
 export type Source = { name: string; file: File } | { name: string; url: string };
+
+const samples = [
+  { name: 'Single-column sample', url: '/fixtures/single-column.pdf' },
+  { name: 'Academic sample', url: '/fixtures/academic.pdf' },
+  { name: 'Clean scan sample', url: '/fixtures/clean-scan.pdf' },
+  { name: 'Mixed scan sample', url: '/fixtures/mixed-scan.pdf' },
+];
 
 export function PdfInspector() {
   const [selection, setSelection] = useState<{ source: Source; version: number }>();
@@ -25,12 +33,9 @@ export function PdfInspector() {
           Local PDF
           <input type="file" accept="application/pdf,.pdf" onChange={selectFile} />
         </label>
-        <button type="button" onClick={() => select({ name: 'Single-column sample', url: '/fixtures/single-column.pdf' })}>
-          Single-column sample
-        </button>
-        <button type="button" onClick={() => select({ name: 'Academic sample', url: '/fixtures/academic.pdf' })}>
-          Academic sample
-        </button>
+        {samples.map((sample) => (
+          <button key={sample.url} type="button" onClick={() => select(sample)}>{sample.name}</button>
+        ))}
       </div>
       {selection && (
         <Suspense fallback={<p role="status">Loading PDF engine…</p>}>

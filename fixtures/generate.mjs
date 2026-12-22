@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { URL } from 'node:url';
-import { writeFileSync } from 'node:fs';
-import { deflateSync } from 'node:zlib';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { deflateSync, gunzipSync } from 'node:zlib';
 
 const outputDirectory = new URL('../apps/web/public/fixtures/', import.meta.url);
 
@@ -67,49 +67,18 @@ writePdf('academic.pdf', [[
   textLine(36, 188, 15, 'F = k x'),
 ].join('\n')]);
 
-// Original five-by-seven glyphs for the fixture's uppercase test phrases.
-// Hexadecimal rows encode black pixels, with the high bit at the left.
-const glyphs = {
-  A: '0e11111f111111', B: '1e11111e11111e', C: '0f10101010100f',
-  D: '1e11111111111e', E: '1f10101e10101f', G: '0f10101711110f',
-  H: '1111111f111111', I: '1f04040404041f', L: '1010101010101f',
-  M: '111b1515111111', O: '0e11111111110e',
-  P: '1e11111e101010', R: '1e11111e141211', S: '0f10100e01011e',
-  T: '1f040404040404', V: '111111110a0a04', ' ': '00000000000000',
-};
-const scanLines = ['THE RIVER IS CALM', 'THE BRIDGE IS CLEAR'];
-
 function buildScanImage() {
-  const pixelScale = 8;
-  const xMargin = 28;
-  const yMargin = 28;
-  const glyphAdvance = 6 * pixelScale;
-  const lineAdvance = 12 * pixelScale;
-  const width = 2 * xMargin + glyphAdvance * Math.max(...scanLines.map((line) => line.length));
-  const height = 2 * yMargin + lineAdvance * (scanLines.length - 1) + 7 * pixelScale;
-  const rowBytes = Math.ceil(width / 8);
-  const pixels = Buffer.alloc(rowBytes * height, 0xff);
-
-  for (const [lineIndex, line] of scanLines.entries()) {
-    for (const [column, letter] of [...line].entries()) {
-      const rows = Buffer.from(glyphs[letter], 'hex');
-      for (const [row, mask] of rows.entries()) {
-        for (let bit = 0; bit < 5; bit += 1) {
-          if (!(mask & (1 << (4 - bit)))) continue;
-          for (let dy = 0; dy < pixelScale; dy += 1) {
-            const y = yMargin + lineIndex * lineAdvance + row * pixelScale + dy;
-            for (let dx = 0; dx < pixelScale; dx += 1) {
-              const x = xMargin + column * glyphAdvance + bit * pixelScale + dx;
-              pixels[y * rowBytes + Math.floor(x / 8)] &= ~(1 << (7 - x % 8));
-            }
-          }
-        }
-      }
-    }
+  const source = new URL('./clean-print.pgm.gz', import.meta.url);
+  const pgm = gunzipSync(readFileSync(source));
+  const header = /^P5\n([0-9]+) ([0-9]+)\n255\n/.exec(pgm.subarray(0, 32).toString('ascii'));
+  if (!header) throw new Error('The OCR fixture raster must be an 8-bit grayscale PGM.');
+  const [, width, height] = header;
+  const pixels = pgm.subarray(header[0].length);
+  if (pixels.length !== Number(width) * Number(height)) {
+    throw new Error('The OCR fixture raster has incorrect dimensions.');
   }
-
   const data = deflateSync(pixels).toString('hex') + '>';
-  const image = `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter [/ASCIIHexDecode /FlateDecode] /Length ${data.length} >>\nstream\n${data}\nendstream`;
+  const image = `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter [/ASCIIHexDecode /FlateDecode] /Length ${data.length} >>\nstream\n${data}\nendstream`;
   return { image, width, height };
 }
 

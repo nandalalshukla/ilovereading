@@ -1,13 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnnotationMode } from 'pdfjs-dist';
+import { AnnotationMode, OPS } from 'pdfjs-dist';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { extractText, previewDimensions } from './pdf-source';
+import { PageOcr } from './page-ocr';
+import { selectOcr } from './ocr-selection';
+import type { OcrSelection } from './ocr-selection';
+
+const rasterOperators = new Set([
+  OPS.paintImageXObject,
+  OPS.paintImageXObjectRepeat,
+  OPS.paintInlineImageXObject,
+  OPS.paintInlineImageXObjectGroup,
+  OPS.paintImageMaskXObject,
+  OPS.paintImageMaskXObjectGroup,
+  OPS.paintImageMaskXObjectRepeat,
+]);
 
 export function PdfPage({ document, number }: { document: PDFDocumentProxy; number: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [renderState, setRenderState] = useState<'pending' | 'ready' | 'error'>('pending');
   const [text, setText] = useState<Awaited<ReturnType<typeof extractText>>>();
   const [textError, setTextError] = useState(false);
+  const [ocrSelection, setOcrSelection] = useState<OcrSelection>();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -32,10 +46,18 @@ export function PdfPage({ document, number }: { document: PDFDocumentProxy; numb
       if (signal.aborted) return;
       setRenderState('ready');
       try {
-        const extracted = await extractText(page, signal);
-        if (!signal.aborted) setText(extracted);
+        const extracted = await extractText(page, signal).catch(() => {
+          if (!signal.aborted) setTextError(true);
+          return undefined;
+        });
+        if (signal.aborted) return;
+        setText(extracted);
+        const operators = await page.getOperatorList({ annotationMode: AnnotationMode.DISABLE });
+        if (!signal.aborted) {
+          setOcrSelection(selectOcr(extracted, operators.fnArray.some((op) => rasterOperators.has(op))));
+        }
       } catch {
-        if (!signal.aborted) setTextError(true);
+        if (!signal.aborted) setOcrSelection('unknown');
       } finally {
         if (!signal.aborted) page.cleanup();
       }
@@ -82,6 +104,7 @@ export function PdfPage({ document, number }: { document: PDFDocumentProxy; numb
             ) : <p>No selectable text was found in the inspected text layer. Check the source preview.</p>}
           </>
         )}
+        {ocrSelection && <PageOcr canvasRef={canvasRef} selection={ocrSelection} />}
       </div>
     </div>
   );

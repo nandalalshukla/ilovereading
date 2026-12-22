@@ -1,7 +1,7 @@
 # PDF fixture agent
 
 **Role:** `pdf_fixtures`
-**Status:** Clean, mixed, and blank synthetic cases generated and verified. Browser OCR evidence belongs to the validation role.
+**Status:** Clean, mixed, and blank synthetic cases generated and verified in Chromium.
 **Scope:** M1 fixture support for P01, P05–P07, T02, and T03.
 
 ## Assignment
@@ -11,9 +11,10 @@ Maintain reproducible, original synthetic PDFs and their ground truth. Own `fixt
 ## Checkpoint
 
 - `clean-scan.pdf` has one raster-only page. `mixed-scan.pdf` has a digital-only page, a raster-only page, a mixed raster and digital page, and a blank page. The [fixture manifest](../../fixtures/README.md) records their exact text.
-- The original bitmap glyphs, source phrases, and PDF image packing are in the Node generator. It uses built-in modules and requires no font download. The raster is a one-bit grayscale XObject. The page 3 digital heading sits above a disjoint raster block, with no hidden transcription.
+- The first raster used hand-drawn five-by-seven glyphs. Native Tesseract 5.5.0 recognized both lines at 144 DPI. The pinned Tesseract.js 7.0.0 and PDF.js Chromium run read `THE EIYEE IS CALM` and `THE BRIDGE IS CLERK`, respectively. That mismatch exposed glyph ambiguity and made the test a poor clean-print baseline.
+- The replacement uses grayscale antialiased DejaVu Sans 2.37. Only the rendered image is checked in. Its source phrases and optional Pillow generation command are in [the fixture manifest](../../fixtures/README.md). The Node generator reads this small raster as an input. The page 3 digital heading remains above a disjoint raster block without hidden transcription.
 - `node fixtures/generate.mjs` regenerated all four PDFs byte-for-byte. `pdfinfo` reported the expected one and four pages for the new scans. `pdftotext -layout` found only the two expected digital lines across the mixed document and an empty text layer in the clean scan.
-- A 144 DPI image produced by `pdftoppm -r 144 -png apps/web/public/fixtures/clean-scan.pdf .cache/ocr-fixture-check/clean` was read with `tesseract .cache/ocr-fixture-check/clean-1.png stdout --psm 3`. Native Tesseract 5.5.0 matched both clean-scan lines exactly. This was a fixture quality check using the installed native model.
+- A direct probe of the pinned Tesseract.js 7.0.0 and English model recognized both phrases exactly from the replacement PDF rendered by `pdftoppm -r 144 -png apps/web/public/fixtures/clean-scan.pdf .cache/ocr-fixture-check/clean`. The probe used the app OCR module against the raster image. The Chromium production tests matched both phrases exactly for the standalone scan and the raster-only page in the mixed document. See [the validation handoff](ocr-validation.md) for integrated evidence and commands.
 - `node node_modules/eslint/bin/eslint.js fixtures/generate.mjs` passed.
 
 ## Resume
