@@ -1,0 +1,39 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 480 600] /Resources << /Font << /F1 3 0 R >> /XObject << /Scan 6 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 37 >>
+stream
+q 406 0 0 87.240 37 350 cm /Scan Do Q
+endstream
+endobj
+6 0 obj
+<< /Type /XObject /Subtype /Image /Width 968 /Height 208 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter [/ASCIIHexDecode /FlateDecode] /Length 663 >>
+stream
+789cedda516e83300c80e1dcc0f7bf656e9069031a27a1dd1e285aa5ef975ac0c1fe793228496b00000000803f504b29256ab456633beff13819adfd967db4cda19f48b4fa13db72898989df29ee4335f20d3d3a8e8e85e6b2f99efdfcfb598989893f5b1c635d6262e2b7894f5ff2313ed6f2d6df453565c5915b888989ef169f3490de0cb68b5e68cc5d8fcf1b0e3131f1bde2c3398b731d6262e27f27ce136c43a4467ebd3f34cbe7c3f69d9073898989ef10030000000000009fcfef1b42639c48abc77919a6d9d66da1fb44f963745af4262626be4cfc62c16b8f8cbfbe8cb556c8d7eb7f9d27cd89898989898989c7b4271b428f4816d779b17a2bb66e0b8db1ce9c454c4c7cb1f86903c90da03781b581acc7b30632e4111313df24debbc345e2b62a888989af15af136c29fe7a826d99b54b5925f2431313135f2f0600000000bce40b460b0986>
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f
+0000000009 00000 n
+0000000058 00000 n
+0000000115 00000 n
+0000000185 00000 n
+0000000338 00000 n
+0000000425 00000 n
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+1276
+%%EOF
