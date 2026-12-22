@@ -1,0 +1,27 @@
+# UI / UX specification
+## Design direction
+Modern minimalist app shell, calm readable layout, library cover grid/list; book area resembles a real book with paper texture, subtle shadows, spine, thickness and interactive curling. Do not clone a proprietary reader UI or use unlicensed textures/music. Use a neutral working brand and centralized theme tokens until name/domain and brand approved. Support light/dark/system shell independently of reader paper (light/dark/sepia/custom). Favor clarity and accessibility over ornamental controls.
+
+## Screen inventory and responsive layout
+| Screen | Key elements and states |
+|---|---|
+| Public landing | Value proposition, actual product imagery after prototype, feature and privacy descriptions, Open Reader CTA, accessibility/privacy/help links. SEO static HTML and metadata. No fake usage claims. |
+| Setup / onboarding | Resource status, sizes, progress, errors/retry/skip tour; interactive demo steps, keyboard and reduced-motion equivalent; status always accessible. |
+| Library | Sidebar/nav desktop, compact nav mobile; Continue reading, search, import, collection/tag/favorite filters, sort, cover grid/list; empty/error/low-storage states. |
+| Book details | Cover, metadata edits, source file info, current progress, reconstruction status, TOC, open reader/reprocess, deletion. |
+| Reader | Primary content; responsive chrome, selected mode, book navigation, settings and source/reflow; panels for chapters, annotations, search, appearance, environments. |
+| Notes/highlights | Global/book filters, text snippet, color, location, note edit/delete, export, navigation; orphaned/uncertain anchor indicators. |
+| Statistics | Active reading duration, session history, daily summary, progress and completed chapters; empty/partial state. |
+| Settings | Theme, global reader preferences, OCR/dictionary packs, file usage, backup/restore, reminder, privacy/consent, feedback, diagnostics, replay tour and update status. |
+| Processing/restore | Queue and details, measured progress, resumable states, cancel/retry, warnings, backup preview/conflict choices. |
+
+## Reader interaction contract
+Desktop: adjacent-page spread when sufficient width, collapsible left/right side panels (avoid obscuring text), toolbar top/progress bottom, full-screen mode. Tablet: adapt spread in landscape, single page in portrait when appropriate. Phone: single page, responsive fonts and bottom sheets, thumb-reachable controls, safe area insets, scroll/flip; no horizontal overflow except intentional zoomable figures. Breakpoints are proposed behavior, not fixed device pixel widths: measure available reading area.
+Controls can be persistent or auto-hide, restored by tap/click/mouse movement, keyboard focus and explicit toggle. Never hide focused controls or make them inaccessible. Escape closes topmost modal/panel, restores focus; arrow keys page flip only when reader focused and not editing; keyboard shortcuts disclosed and non-conflicting. Gesture arbitration: text selection, touch scrolling, zoom and link interactions take precedence; swipe/drag near edges flips with clear threshold, no accidental flips during selection. Selection menu includes Highlight, Add Note, Copy, Define; avoid clipping or obscuring selection. Support keyboard access to actions and touch long press.
+Book visual: slight gutter and shadows, tasteful paper texture, page thickness based on approximate progress; animation cancellation leaves stable page/position; reduced-motion/simplified/no-motion mode. Fullscreen when supported, app focus mode fallback. Original PDF view preserves actual layout and source labels; reflow text can resize and paginate. Each source-linked figure has view-original action and accessible label/caption where available; never invent captions.
+
+## Visual assets and onboarding
+Four scenes: rainy room (rain), warm traditional library (quiet ambience), forest retreat (forest), midnight focus (subdued). Bundle licensed or original optimized images/audio, no streamed sound required. User can import custom media and combine independent controls. Use fallback colors if asset missing, not broken images. Respect mute and browser interaction requirements. Fonts self-hosted with licenses; system fallback. Presets preview with actual assets/resources.
+Onboarding sequence: welcome/privacy -> offline preparation -> import/demo -> choose mode and source fallback -> adjust fonts/pages/environment -> highlight/note/bookmark -> search/dictionary -> progress and backup -> finish/replay. Make each step actionable with demo, progress, skip/back/next and accessible descriptions. Do not force animation or block reading while tour dismissed; setup state independent. Explain local deletion/eviction and portable backups plainly.
+## Accessibility and localization
+Target WCAG 2.2 AA where applicable: focus visibility, keyboard navigation, semantics, labels, contrast (including user custom settings warning/reset), touch targets, reduced motion, zoom/reflow, screen-reader friendly text and status announcements. Avoid reliance on color for status. Use semantic HTML text layer; reader content selectable and accessible, test actual screen reader and touch. Dialog focus trapping/return and accessible progress. Localized string keys from start, English only UI beta; Unicode text, RTL and writing-system limitations documented for imported content; avoid hard-coded concatenated user strings. No claim of universal PDF accessibility.
