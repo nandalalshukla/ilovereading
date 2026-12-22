@@ -1,0 +1,31 @@
+# Offline PDF Reader
+
+A browser-based reader for digital and scanned PDFs. The [product requirements](docs/PRD.md) cover original PDF viewing, hybrid reflow, annotation, and local storage, with offline operation after setup.
+
+## Development
+
+Use Node 24.22.3 and pnpm 11.25.0, as recorded in `.node-version` and `package.json`.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Open `/app` on the dev server to use the browser lab. For local quality checks:
+
+```sh
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm exec playwright install chromium
+pnpm test:e2e
+```
+
+To use an existing compatible Chromium, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its binary path. Browser tests start their own server from the production build. Vite's production output is `apps/web/dist`.
+
+## Continue from here
+
+1. Read [AGENTS.md](AGENTS.md) and the [specification index](docs/README.md).
+2. Read the [current milestone and test evidence](docs/STATUS.md) and the [roadmap](docs/IMPLEMENTATION_PLAN.md).
+3. Extend the current milestone in a focused commit. Update status with requirement and test IDs, the commands and browsers used, any unresolved results, and the next task. Record durable technical decisions in `docs/adr/`.

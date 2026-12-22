@@ -1,0 +1,41 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-inline-size: 56rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 5vw, 3rem);
+}
+
+section {
+  margin-block: 2rem;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  padding: .5rem .9rem;
+}
+
+dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .25rem 1rem;
+  border-block-end: 1px solid GrayText;
+  padding-block: .5rem;
+}
+
+dd {
+  margin: 0;
+}
