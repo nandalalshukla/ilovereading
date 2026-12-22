@@ -11,8 +11,9 @@ export default defineConfig({
     ...(executablePath ? { launchOptions: { executablePath } } : {}),
   },
   webServer: {
-    command: 'pnpm preview --host 127.0.0.1 --port 4173 --strictPort',
+    command: 'node ./apps/web/node_modules/vite/bin/vite.js preview apps/web --host 127.0.0.1 --port 4173 --strictPort',
     url: baseURL,
     reuseExistingServer: false,
+    gracefulShutdown: { signal: "SIGINT", timeout: 3000 },
   },
 });

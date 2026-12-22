@@ -11,7 +11,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open `/app` on the dev server to use the browser lab. For local quality checks:
+Open `/app` on the dev server to use the browser lab. Choose a synthetic sample or open a local PDF to inspect its source and text layer. Run the local quality checks with the following commands.
 
 ```sh
 pnpm lint

@@ -1,0 +1,45 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 480 600] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 186 >>
+stream
+BT /F1 22 Tf 54 525 Td (A Walk Before Dawn) Tj ET
+BT /F1 12 Tf 54 477 Td (Rain softened the path to the old bridge.) Tj ET
+BT /F1 12 Tf 54 458 Td (Mira stopped to watch the river.) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 480 600] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 73 >>
+stream
+BT /F1 12 Tf 54 525 Td (Beyond the bridge, a lamp lit the station.) Tj ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f
+0000000009 00000 n
+0000000058 00000 n
+0000000121 00000 n
+0000000191 00000 n
+0000000317 00000 n
+0000000554 00000 n
+0000000680 00000 n
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+803
+%%EOF

@@ -39,3 +39,44 @@ dl > div {
 dd {
   margin: 0;
 }
+
+.controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+
+.controls label {
+  display: grid;
+  gap: .25rem;
+  min-inline-size: 0;
+}
+
+.controls input {
+  max-inline-size: 100%;
+}
+
+.inspection,
+.pdf-page pre {
+  overflow-wrap: anywhere;
+}
+
+.pdf-page {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+  gap: 1rem 2rem;
+}
+
+.pdf-page > div {
+  min-inline-size: 0;
+}
+
+.pdf-page pre {
+  white-space: pre-wrap;
+}
+
+canvas {
+  max-inline-size: 100%;
+  block-size: auto;
+}
