@@ -24,4 +24,10 @@ pnpm build
 PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium pnpm test:e2e
 ```
 
-For the next integration pass, start with the mixed-content page in `mixed-scan.pdf`. Investigate extracting a bounded raster region and mapping its OCR word boxes back to PDF page coordinates while preserving the digital heading. Measure noisy and rotated fixtures separately and keep an explicit source-preview fallback. Track cold-start offline verification alongside this work. Update status and each affected handoff when publishing a verified phase.
+## Follow-up checkpoint
+
+The lab now crops a single supported mixed-page raster region, shifts OCR word bounds back to source-preview pixels, and rerenders individual pages with manual counterclockwise rotation. Complex raster geometry still uses the manual whole-page OCR fallback. For this lab, preview pixels remain diagnostic and depend on render size and rotation.
+
+The team lead also owns `apps/web/build/offline-bundle.ts`, `apps/web/build/offline-worker.js`, `apps/web/src/offline-setup.tsx`, and `tests/offline-lab.spec.ts`. Continue from the [engineering status](../STATUS.md) and [offline lab decision](../adr/0004-offline-lab-cache.md). Keep offline tests on the built output. Before broadening cache scope, check update behavior across tabs and verify that app-managed personal storage stays outside the cache manifest.
+
+Next, compare digital and OCR bounds in a canonical PDF coordinate space, then collect mixed-page overlap and reading-order evidence. Keep the unsupported-layout source fallback. Update status and each affected handoff with verified results before publishing another phase.

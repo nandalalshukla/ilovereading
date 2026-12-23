@@ -33,3 +33,11 @@ Typecheck and lint passed. See the engineering status for the full browser run.
 This assignment is complete for the current M1 slice. A follow-up validation agent should begin by expanding the corpus to noisy and rotated scans and recording expected words, reading order, bounding-box provenance, character/word error rates and timings. Keep offline startup, same-page text overlap, and cancellation during active recognition as additional checks. The current cancellation test pauses the model fetch before worker initialization.
 
 For a regression in the existing cases, rebuild before running the targeted command and coordinate exclusive use of preview port 4173. Compare the observed text to the fixture manifest before changing any expected words. Check the app's accessible labels if a locator fails. The model failure and cancellation tests match the hashed traineddata pathname using `eng.traineddata`.
+
+## Follow-up checkpoint
+
+The team lead continued this assignment when the agent runtime had no additional thread slot. The mixed PDF assertion now checks exact text from the cropped image, the independently displayed digital heading, and OCR coordinates offset into the 960 × 1200 source preview. The noisy fixture matches both lines exactly. The physically sideways fixture matches after using **Rotate source left**. This checks manual correction in the lab. Automatic orientation remains open.
+
+`tests/offline-lab.spec.ts` covers cold Chromium profile restart and repair. The restart checks a network-only request fails, opens a distinct local PDF byte sequence through the picker, and recognizes both lines. The repair test removes the local model cache entry and reruns preparation online. See [the offline lab decision](../adr/0004-offline-lab-cache.md) for scope.
+
+Next, add category-level error counts and evaluate physically rotated inputs without manual correction. Add cases with overlays and multiple images to refine the fallback. Reproduce with `pnpm build` and `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium pnpm test:e2e tests/ocr.spec.ts tests/offline-lab.spec.ts`.

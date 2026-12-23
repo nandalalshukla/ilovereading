@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { checkBrowser } from './browser-checks';
 import { PdfInspector } from './pdf-inspector';
+import { OfflineSetup } from './offline-setup';
 import './style.css';
 
 function ReaderLab() {
@@ -21,6 +22,7 @@ function ReaderLab() {
     <main>
       <h1>PDF Reader Lab</h1>
       <PdfInspector />
+      <OfflineSetup />
       <section aria-labelledby="browser-checks">
         <h2 id="browser-checks">Browser compatibility</h2>
         <p>Check the browser features needed for local PDF processing and storage.</p>
