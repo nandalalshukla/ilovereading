@@ -10,6 +10,8 @@ const samples = [
   { name: 'Academic sample', url: '/fixtures/academic.pdf' },
   { name: 'Clean scan sample', url: '/fixtures/clean-scan.pdf' },
   { name: 'Mixed scan sample', url: '/fixtures/mixed-scan.pdf' },
+  { name: 'Noisy scan sample', url: '/fixtures/noisy-scan.pdf' },
+  { name: 'Rotated scan sample', url: '/fixtures/rotated-scan.pdf' },
 ];
 
 export function PdfInspector() {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { recognizeEnglish } from './english-ocr';
+import type { OcrRegion } from './ocr-region';
 import type { OcrSelection } from './ocr-selection';
 
 type Result = Awaited<ReturnType<typeof recognizeEnglish>>;
@@ -21,9 +22,11 @@ const classificationMessages: Record<OcrSelection, string> = {
 export function PageOcr({
   canvasRef,
   selection,
+  region,
 }: {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   selection: OcrSelection;
+  region: OcrRegion | null;
 }) {
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const job = useRef<AbortController>(null);
@@ -43,27 +46,49 @@ export function PageOcr({
     try {
       const { recognizeEnglish } = await import('./english-ocr');
       signal.throwIfAborted();
-      const result = await recognizeEnglish(canvas, signal, (progress) => {
+      let image = canvas;
+      if (region) {
+        const crop = window.document.createElement('canvas');
+        crop.width = region.width;
+        crop.height = region.height;
+        const context = crop.getContext('2d');
+        if (!context) throw new Error('Could not allocate a raster crop.');
+        context.drawImage(canvas, region.x, region.y, region.width, region.height, 0, 0, crop.width, crop.height);
+        image = crop;
+      }
+      const result = await recognizeEnglish(image, signal, (progress) => {
         if (!signal.aborted && Number.isFinite(progress)) {
           setStatus({ kind: 'running', progress: Math.max(0, Math.min(1, progress)) });
         }
       });
-      if (!signal.aborted) setStatus({ kind: 'complete', result });
+      if (signal.aborted) return;
+      if (region) {
+        result.words = result.words.map((word) => ({
+          ...word,
+          bbox: {
+            x0: word.bbox.x0 + region.x,
+            x1: word.bbox.x1 + region.x,
+            y0: word.bbox.y0 + region.y,
+            y1: word.bbox.y1 + region.y,
+          },
+        }));
+      }
+      setStatus({ kind: 'complete', result });
     } catch {
       if (!signal.aborted) setStatus({ kind: 'error' });
     } finally {
       window.clearTimeout(timeout);
       if (job.current === controller) job.current = null;
     }
-  }, [canvasRef]);
+  }, [canvasRef, region]);
 
   useEffect(() => {
-    if (selection === 'scanned') void start();
+    if (selection === 'scanned' || region) void start();
     return () => {
       job.current?.abort();
       job.current = null;
     };
-  }, [selection, start]);
+  }, [region, selection, start]);
 
   function cancel() {
     job.current?.abort();
@@ -74,7 +99,7 @@ export function PageOcr({
   return (
     <section aria-labelledby="english-ocr">
       <h3 id="english-ocr">English OCR</h3>
-      <p>{classificationMessages[selection]}</p>
+      <p>{region ? 'OCR is limited to the raster region. Digital text is shown separately.' : classificationMessages[selection]}</p>
       {status.kind === 'running' && <p role="status">Recognizing English text…</p>}
       <div className="controls">
         <button type="button" onClick={status.kind === 'running' ? cancel : () => void start()}>

@@ -67,22 +67,55 @@ writePdf('academic.pdf', [[
   textLine(36, 188, 15, 'F = k x'),
 ].join('\n')]);
 
-function buildScanImage() {
+function readScanPixels() {
   const source = new URL('./clean-print.pgm.gz', import.meta.url);
   const pgm = gunzipSync(readFileSync(source));
   const header = /^P5\n([0-9]+) ([0-9]+)\n255\n/.exec(pgm.subarray(0, 32).toString('ascii'));
   if (!header) throw new Error('The OCR fixture raster must be an 8-bit grayscale PGM.');
-  const [, width, height] = header;
+  const width = Number(header[1]);
+  const height = Number(header[2]);
   const pixels = pgm.subarray(header[0].length);
-  if (pixels.length !== Number(width) * Number(height)) {
+  if (pixels.length !== width * height) {
     throw new Error('The OCR fixture raster has incorrect dimensions.');
   }
+  return { pixels, width, height };
+}
+
+function buildScanImage({ pixels, width, height }) {
   const data = deflateSync(pixels).toString('hex') + '>';
   const image = `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter [/ASCIIHexDecode /FlateDecode] /Length ${data.length} >>\nstream\n${data}\nendstream`;
   return { image, width, height };
 }
 
-const scan = buildScanImage();
+function rotateClockwise({ pixels, width, height }) {
+  const rotated = Buffer.alloc(pixels.length);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      rotated[x * height + (height - 1 - y)] = pixels[y * width + x];
+    }
+  }
+  return { pixels: rotated, width: height, height: width };
+}
+
+function addScannerNoise({ pixels, width, height }) {
+  const noisy = Buffer.alloc(pixels.length);
+  let seed = 0x54aa91c9;
+  for (let y = 0; y < height; y += 1) {
+    // Slightly darker near the edge of the paper, with faded dark ink.
+    const paper = 212 + Math.floor(28 * y / (height - 1));
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      const brightness = 36 + Math.floor((paper - 36) * pixels[index] / 255);
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const speckled = (seed >>> 24) < 3;
+      noisy[index] = speckled ? Math.min(brightness, 128 + ((seed >>> 16) & 63)) : brightness;
+    }
+  }
+  return { pixels: noisy, width, height };
+}
+
+const scanPixels = readScanPixels();
+const scan = buildScanImage(scanPixels);
 const displayedWidth = 406;
 const displayedHeight = displayedWidth * scan.height / scan.width;
 const rasterBlock = `q ${displayedWidth} 0 0 ${displayedHeight.toFixed(3)} 37 350 cm /Scan Do Q`;
@@ -94,3 +127,12 @@ writePdf('mixed-scan.pdf', [
   { scanWithText: [textLine(54, 525, 18, 'Field notes'), rasterBlock].join('\n') },
   '',
 ], scan.image);
+
+const sideways = buildScanImage(rotateClockwise(scanPixels));
+const sidewaysHeight = 406;
+const sidewaysWidth = (sidewaysHeight * sideways.width / sideways.height).toFixed(3);
+const sidewaysBlock = `q ${sidewaysWidth} 0 0 ${sidewaysHeight} 188 97 cm /Scan Do Q`;
+writePdf('rotated-scan.pdf', [{ scanWithText: sidewaysBlock }], sideways.image);
+
+const noisy = buildScanImage(addScannerNoise(scanPixels));
+writePdf('noisy-scan.pdf', [{ scanWithText: rasterBlock }], noisy.image);

@@ -8,6 +8,12 @@ export default function OpenedPdf({ source }: { source: Source }) {
   const [document, setDocument] = useState<PDFDocumentProxy>();
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
+  const [quarterTurns, setQuarterTurns] = useState(0);
+
+  function navigate(offset: number) {
+    setPage((current) => current + offset);
+    setQuarterTurns(0);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -52,15 +58,21 @@ export default function OpenedPdf({ source }: { source: Source }) {
     <div className="inspection">
       <h3>{source.name}</h3>
       <div className="controls" aria-label="Page navigation">
-        <button type="button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>
+        <button type="button" disabled={page <= 1} onClick={() => navigate(-1)}>
           Previous page
         </button>
         <span role="status">Page {page} of {document.numPages}</span>
-        <button type="button" disabled={page >= document.numPages} onClick={() => setPage((current) => current + 1)}>
+        <button type="button" disabled={page >= document.numPages} onClick={() => navigate(1)}>
           Next page
         </button>
       </div>
-      <PdfPage key={page} document={document} number={page} />
+      <div className="controls">
+        <button type="button" onClick={() => setQuarterTurns((current) => (current + 1) % 4)}>
+          Rotate source left
+        </button>
+        {quarterTurns > 0 && <span>Preview rotated {quarterTurns * 90}° left</span>}
+      </div>
+      <PdfPage key={`${page}:${quarterTurns}`} document={document} number={page} quarterTurns={quarterTurns} />
     </div>
   );
 }

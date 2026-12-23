@@ -1,7 +1,7 @@
 # PDF fixture agent
 
 **Role:** `pdf_fixtures`
-**Status:** Clean, mixed, and blank synthetic cases generated and verified in Chromium.
+**Status:** Clean, mixed, blank, noisy and rotated synthetic cases generated. Baseline cases verified in Chromium. Noisy and rotated fixtures verified with Poppler and native OCR, with browser evidence tracked by validation.
 **Scope:** M1 fixture support for P01, P05–P07, T02, and T03.
 
 ## Assignment
@@ -17,6 +17,12 @@ Maintain reproducible, original synthetic PDFs and their ground truth. Own `fixt
 - A direct probe of the pinned Tesseract.js 7.0.0 and English model recognized both phrases exactly from the replacement PDF rendered by `pdftoppm -r 144 -png apps/web/public/fixtures/clean-scan.pdf .cache/ocr-fixture-check/clean`. The probe used the app OCR module against the raster image. The Chromium production tests matched both phrases exactly for the standalone scan and the raster-only page in the mixed document. See [the validation handoff](ocr-validation.md) for integrated evidence and commands.
 - `node node_modules/eslint/bin/eslint.js fixtures/generate.mjs` passed.
 
+## Rotation and noise follow-up
+
+- `rotated-scan.pdf` rotates the raster pixels 90° clockwise while the PDF page keeps rotation zero. `noisy-scan.pdf` uses the upright raster with seeded speckles, a darker background gradient, and faded ink. Both have the same two ground-truth lines and empty PDF text layers. See [the fixture manifest](../../fixtures/README.md) for transforms, comparison rules and exact regeneration commands.
+- `node fixtures/generate.mjs` reproduced all six PDFs byte-for-byte across two runs. Compared with base commit `3851ca7`, the four existing PDFs remained byte-identical. `pdfinfo` and `pdfimages -list` confirmed one page, rotation zero and one grayscale image per new PDF, and `pdftotext -layout` returned no text.
+- Ran `pdftoppm -r 144 -png apps/web/public/fixtures/rotated-scan.pdf .cache/ocr-fixture-check/rotated-scan`, followed by `tesseract .cache/ocr-fixture-check/rotated-scan-1.png stdout --psm 3`. Native Tesseract 5.5.0 matched both lines exactly. Repeating these commands for `noisy-scan` also matched both lines. See [the validation handoff](ocr-validation.md) for results from the pinned browser engine.
+
 ## Resume
 
-For the same assignment, open this file and the fixture manifest, run the generator, and compare generated files with the tracked versions. Investigate a mismatch before committing binaries. Keep these clean samples stable for regression tests. The next fixture can add rotated or noisy synthetic English with documented ground truth to measure OCR accuracy and fallback. Coordinate the viewport, expected text, and any tolerated recognition differences with the validation agent.
+For the same assignment, open this file and the fixture manifest, run the generator, and compare generated files with the tracked versions. Investigate a mismatch before committing binaries. Preserve the common two-line baseline so OCR results can isolate a transform's effect. The next fixture can add small-angle skew or more severe contrast loss as an independent variable. Coordinate the viewport, ground truth, and any tolerated recognition differences with the validation agent.

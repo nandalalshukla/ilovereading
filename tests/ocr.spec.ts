@@ -99,8 +99,18 @@ test('uses the digital layer until forced and classifies raster and blank pages 
   await nextPage.click();
   await expect(page.getByRole('img', { name: 'Source page 3' })).toBeVisible();
   await expect(page.getByText('Field notes', { exact: true })).toBeVisible();
-  await expect(ocr.getByText('This page has digital text and raster images. Run OCR to inspect raster text.')).toBeVisible();
-  await expect(ocr.locator('pre')).toHaveCount(0);
+  await expect(ocr.getByText('OCR is limited to the raster region. Digital text is shown separately.')).toBeVisible();
+  await expect(ocr.getByRole('status')).toHaveText('OCR complete.', { timeout: ocrTimeout });
+  await expect(ocr.locator('pre')).toHaveText(expectedScanText);
+  await ocr.getByText('Sample OCR word positions', { exact: true }).click();
+  const firstWord = await ocr.getByRole('listitem').first().innerText();
+  const position = /^THE \((\d+), (\d+) to (\d+), (\d+)\)/.exec(firstWord);
+  expect(position).not.toBeNull();
+  // The mixed fixture's raster occupies this area in the 960×1200 source preview.
+  expect(Number(position?.[1])).toBeGreaterThanOrEqual(74);
+  expect(Number(position?.[2])).toBeGreaterThanOrEqual(293);
+  expect(Number(position?.[3])).toBeLessThanOrEqual(886);
+  expect(Number(position?.[4])).toBeLessThanOrEqual(500);
 
   await nextPage.click();
   await expect(page.getByRole('img', { name: 'Source page 4' })).toBeVisible();
@@ -157,5 +167,26 @@ test('cancels a pending model load and recognizes the page on retry', async ({ p
   await expect(ocr.getByRole('status')).toHaveText('OCR complete.', { timeout: ocrTimeout });
   await expect(ocr.locator('pre')).toHaveText(expectedScanText);
   expect(network.modelRequests).toHaveLength(2);
+  expect(network.blockedRequests).toEqual([]);
+});
+
+test('recognizes the noisy print scan and the sideways scan after source rotation', async ({ page, baseURL }) => {
+  test.setTimeout(60_000);
+  const network = await observeNetwork(page.context(), baseURL);
+  await page.goto('/app');
+  const ocr = page.getByRole('region', { name: 'English OCR' });
+  await page.getByRole('button', { name: 'Noisy scan sample', exact: true }).click();
+  await expect(ocr.getByRole('status')).toHaveText('OCR complete.', { timeout: ocrTimeout });
+  await expect(ocr.locator('pre')).toHaveText(expectedScanText);
+
+  await page.getByRole('button', { name: 'Rotated scan sample', exact: true }).click();
+  const source = page.getByRole('img', { name: 'Source page 1' });
+  await expect(source).toBeVisible();
+  await page.getByRole('button', { name: 'Rotate source left', exact: true }).click();
+  await expect(page.getByText('Preview rotated 90° left', { exact: true })).toBeVisible();
+  await expect(source).toBeVisible();
+  expect(await source.evaluate((canvas: HTMLCanvasElement) => canvas.width > canvas.height)).toBe(true);
+  await expect(ocr.getByRole('status')).toHaveText('OCR complete.', { timeout: ocrTimeout });
+  await expect(ocr.locator('pre')).toHaveText(expectedScanText);
   expect(network.blockedRequests).toEqual([]);
 });
