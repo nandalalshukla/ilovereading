@@ -7,7 +7,17 @@ export type OperatorList = { fnArray: readonly number[]; argsArray: readonly unk
 
 /** What makes two painted shapes look the same. Position is compared separately. */
 export type Look = { style: string; path?: readonly number[] | undefined; data?: unknown };
-export type Shape = { box: UserBox; look: Look; order: number };
+export type Shape = {
+  box: UserBox;
+  look: Look;
+  order: number;
+  /** An outline of few points, such as a frame, a tint or the bar of a chart. */
+  simple?: true;
+  /** The picture's name in PDF.js, which tells later whether it could be decoded. */
+  picture?: string;
+  /** The file names a picture here that could not be decoded. */
+  missing?: true;
+};
 
 /** One glyph, placed by the drawing operators themselves. */
 export type Glyph = {
@@ -34,6 +44,8 @@ const maxSaveDepth = 256;
 const maxGlyphs = 60_000;
 /** Only small shapes are compared with each other, and those need few points. */
 const maxPathPoints = 200;
+/** Enough for a frame with round corners. */
+const simplePathPoints = 64;
 
 const identity: Matrix = [1, 0, 0, 1, 0, 0];
 const unitSquare: UserBox = [0, 0, 1, 1];
@@ -102,6 +114,11 @@ function readPath(data: unknown, bounds: UserBox): number[] | undefined {
   return path;
 }
 
+function isSimplePath(data: unknown) {
+  const list = Array.isArray(data) ? data[0] as unknown : undefined;
+  return !isNumberList(list) || list.length <= simplePathPoints;
+}
+
 type State = {
   matrix: Matrix;
   clip: UserBox;
@@ -140,9 +157,11 @@ export function readOperators({ fnArray, argsArray }: OperatorList, crop: UserBo
   let complete = fnArray.length <= maxOperators;
   let order = 0;
 
-  const paint = (target: Shape[], box: UserBox, look: Look, matrix = state.matrix) => {
+  const paint = (target: Shape[], box: UserBox, look: Look, matrix = state.matrix, simple = false) => {
     const visible = intersect(transformBox(matrix, box), state.clip);
-    if (visible) target.push({ box: visible, look, order });
+    if (!visible) return;
+    const picture = target === images && typeof look.data === 'string' ? look.data : undefined;
+    target.push({ box: visible, look, order, ...(simple ? { simple: true as const } : {}), ...(picture ? { picture } : {}) });
   };
   const save = () => {
     if (saved.length < maxSaveDepth) saved.push(state);
@@ -289,7 +308,7 @@ export function readOperators({ fnArray, argsArray }: OperatorList, crop: UserBo
             paint(vectors, bounds, {
               style: `${operation} ${filled ? state.fill : ''} ${fillingPaths.has(operation) ? '' : state.stroke}`,
               path: readPath(args[1], bounds),
-            });
+            }, state.matrix, isSimplePath(args[1]));
           }
         }
         if (pendingClip) clipTo(bounds);
@@ -297,10 +316,10 @@ export function readOperators({ fnArray, argsArray }: OperatorList, crop: UserBo
         break;
       }
       case OPS.shadingFill:
-        if (state.clip[0] <= state.clip[2]) vectors.push({ box: state.clip, look: { style: 'shading', data: args[0] }, order });
+        if (state.clip[0] <= state.clip[2]) vectors.push({ box: state.clip, look: { style: 'shading', data: args[0] }, order, simple: true });
         break;
       case OPS.paintSolidColorImageMask:
-        paint(vectors, unitSquare, { style: `mask ${state.fill}` });
+        paint(vectors, unitSquare, { style: `mask ${state.fill}` }, state.matrix, true);
         break;
       case OPS.paintImageXObject:
         paint(images, unitSquare, { style: 'image', data: args[0] });

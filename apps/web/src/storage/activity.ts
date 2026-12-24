@@ -95,10 +95,11 @@ async function copy<T>(purpose: 'import' | 'check', { name, bookId }: { name: st
 
 export async function startImport(file: File) {
   const book = await copy('import', file, async (options) => {
-    const { outcome, book } = await importPdf(file, options);
+    const { outcome, book, removedText } = await importPdf(file, options);
     // A count of the replaced copy would end with the wrong answer.
     if (outcome === 'repaired') stopCounting(book.id);
-    return { value: book, message: { tone: 'info', text: outcomeText[outcome](displayName(book.name)) } };
+    const extractAgain = removedText ? ' The text saved from the damaged copy was removed. Extract it again.' : '';
+    return { value: book, message: { tone: 'info', text: outcomeText[outcome](displayName(book.name)) + extractAgain } };
   });
   // The original is kept even when it cannot be opened yet. Adding it again tries once more.
   if (book && book.pageCount === null) await startCounting(book);

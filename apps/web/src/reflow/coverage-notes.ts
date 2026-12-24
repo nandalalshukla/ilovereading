@@ -1,4 +1,5 @@
 import type { PageWarning, ReflowDocument } from '../document/model';
+import { marksLoss } from './paginate';
 
 export type CoverageNote = {
   kind: 'warning' | 'left-out' | 'picture';
@@ -16,8 +17,9 @@ const warningText: Record<PageWarning, string> = {
   'ocr-failed': 'Text recognition did not work',
   'uncertain-order': 'The text may be in the wrong order',
   'possible-garbled-text': 'Some characters may be wrong',
-  'annotations-not-in-text': 'Form entries, comments or stamps are only on the original page',
+  'annotations-not-in-text': 'Form entries, comments or stamps are not part of the text',
   'page-damaged': 'This part of the file is damaged, so content may be missing',
+  'damage-unchecked': 'This part of the file could not be checked for damage, so something may be missing',
   'meaning-marks-lost': 'Crossed-out words, fractions or similar marks may read differently here',
   'graphics-omitted': 'A picture or drawing is only on the original page',
 };
@@ -108,18 +110,31 @@ export function coverageNotes(document: ReflowDocument): CoverageNote[] {
     notes.push({ kind: 'left-out', text: `The picture behind the text, such as the scan itself, on PDF ${formatPages(backgrounds)}.` });
   }
 
-  const regions = document.blocks.filter((block) => block.type === 'region');
+  // What cannot be shown has its own warning.
+  const regions = document.blocks.filter((_, index) => !marksLoss(document.blocks, index)).filter((block) => block.type === 'region');
   const pagesOf = (blocks: typeof regions) => formatPages(blocks.flatMap(({ sources }) => sources.map(({ pageIndex }) => pageIndex)));
   const wholePages = regions.filter(({ kind }) => kind === 'page');
   if (wholePages.length > 0) {
     notes.push({ kind: 'picture', text: `Shown as a picture of the whole page: PDF ${pagesOf(wholePages)}.` });
   }
-  const pictures = regions.filter(({ kind }) => kind !== 'page');
-  if (pictures.length > 0) {
-    const count = pictures.length === 1 ? '1 part is' : `${pictures.length} parts are`;
+  const figures = regions.filter(({ kind }) => kind === 'figure');
+  if (figures.length > 0) {
+    const count = figures.length === 1 ? '1 picture or drawing is' : `${figures.length} pictures and drawings are`;
+    notes.push({ kind: 'picture', text: `${count} shown as on the original page: PDF ${pagesOf(figures)}.` });
+  }
+  const layouts = regions.filter(({ kind }) => kind !== 'page' && kind !== 'figure');
+  if (layouts.length > 0) {
+    const count = layouts.length === 1 ? '1 table, equation or similar part is' : `${layouts.length} tables, equations or similar parts are`;
     notes.push({
       kind: 'picture',
-      text: `${count} shown as a picture of the original, because turning the layout into text could change its meaning: PDF ${pagesOf(pictures)}.`,
+      text: `${count} shown as a picture of the original, because turning the layout into text could change its meaning: PDF ${pagesOf(layouts)}.`,
+    });
+  }
+  const inline = document.blocks.flatMap((block) => (block.type === 'region' ? [] : block.inlineRegions ?? []));
+  if (inline.length > 0) {
+    notes.push({
+      kind: 'picture',
+      text: `Small pictures inside the text, such as tick boxes or fractions, are shown as on the original page: PDF ${formatPages(inline.map(({ pageIndex }) => pageIndex))}.`,
     });
   }
   return notes;

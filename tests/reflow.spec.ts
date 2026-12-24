@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -16,6 +16,13 @@ async function openSample(page: Page, name: 'Sample novel' | 'Sample two-column 
   await page.goto('about:blank');
   await page.goto('/app#reader');
   await page.getByRole('button', { name }).click();
+  await expect(pageStatus(page)).toContainText(/Pages? 1/);
+}
+
+async function openFixture(page: Page, name: string) {
+  await page.goto('about:blank');
+  await page.goto('/app#reader');
+  await page.getByLabel('Open a PDF').setInputFiles(fixture(name));
   await expect(pageStatus(page)).toContainText(/Pages? 1/);
 }
 
@@ -60,6 +67,16 @@ async function selectWithMouse(page: Page, first: string, last: string) {
   await page.mouse.move(to.right - 1, to.middle, { steps: 6 });
   await page.mouse.up();
 }
+
+/** What copying the selection would put on the clipboard. */
+const copiedText = (page: Page) => page.evaluate(() => {
+  // Read from the event, because a test must not overwrite the real clipboard.
+  let text = '';
+  const event = new Event('copy', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', { value: { setData: (_type: string, value: string) => { text = value; } } });
+  document.querySelector('.reflow-stage [data-block-id]')!.dispatchEvent(event);
+  return text;
+});
 
 /** First words of the first visible page. */
 const firstWords = (page: Page) => shownPages(page).first().locator('[data-block-id]').first()
@@ -162,15 +179,7 @@ test.describe('reading a local PDF as a book', () => {
   test('a selection can cross paragraphs and facing pages, and copies as clean text', async ({ page }) => {
     await openSample(page);
     await selectWithMouse(page, 'brass door', 'chandler’s shop.');
-    const copied = await page.evaluate(() => {
-      // Read from the event, because a test must not overwrite the real clipboard.
-      let text = '';
-      const event = new Event('copy', { bubbles: true, cancelable: true });
-      Object.defineProperty(event, 'clipboardData', { value: { setData: (_type: string, value: string) => { text = value; } } });
-      document.querySelector('.reflow-stage [data-block-id]')!.dispatchEvent(event);
-      return text;
-    });
-    expect(copied).toBe('brass door afterwards.\n\n“You are late,” said a voice from the step of the chandler’s shop.');
+    expect(await copiedText(page)).toBe('brass door afterwards.\n\n“You are late,” said a voice from the step of the chandler’s shop.');
     await page.getByRole('button', { name: 'Highlight', exact: true }).click();
     await expect(marks(page)).toHaveText(['brass door afterwards.', '“You are late,” said a voice from the step of the chandler’s shop.']);
     await expect(page.getByRole('button', { name: 'Highlights (1)' })).toBeVisible();
@@ -310,7 +319,7 @@ test.describe('reading a local PDF as a book', () => {
     await stage(page).focus();
     await page.keyboard.press('End');
     await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
-    await expect(shownPages(page).last()).toContainText('Page 140 part 6');
+    await expect(pageStatus(page)).toContainText('PDF page 140');
     expect(await page.locator('.reflow-page').count()).toBeLessThanOrEqual(6);
     const last = await firstWords(page);
 
@@ -553,7 +562,7 @@ test.describe('keyboard and focus', () => {
             return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
           };
           const area = document.querySelector('.reflow-stage')!;
-          const outline = luminance(getComputedStyle(area).outlineColor);
+          const outline = luminance(getComputedStyle(area, '::after').borderTopColor);
           return [area, document.querySelector('.reflow-page')!].map((element) => {
             const back = luminance(getComputedStyle(element).backgroundColor);
             return (Math.max(outline, back) + 0.05) / (Math.min(outline, back) + 0.05);
@@ -562,6 +571,40 @@ test.describe('keyboard and focus', () => {
         for (const contrast of contrasts) expect(contrast, `${tone} paper, ${colorScheme} scheme`).toBeGreaterThanOrEqual(3);
       }
     }
+  });
+
+  test('the focus outline is drawn on top of the paper on every side', async ({ page }) => {
+    // On a phone the paper reaches the edges of the reading area.
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto('/app#reader');
+    await page.getByRole('button', { name: 'Sample novel' }).press('Enter');
+    await expect(pageStatus(page)).toContainText('Page 1');
+    await expect(stage(page)).toBeFocused();
+    const box = (await stage(page).boundingBox())!;
+    const png = await page.screenshot({ clip: box });
+    const sides = await page.evaluate(async (bytes) => {
+      const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
+      const { width, height } = image;
+      const context = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      return [[width / 2, 1], [width - 2, height / 2], [width / 2, height - 2], [1, height / 2]]
+        .map(([x, y]) => [...context.getImageData(x!, y!, 1, 1).data.slice(0, 3)]);
+    }, [...png]);
+    expect(sides).toEqual(Array(4).fill([0x1d, 0x5f, 0x5a]));
+  });
+
+  test('the original page opens ready to be scrolled', async ({ page }) => {
+    await openSample(page);
+    await page.getByRole('button', { name: 'Original' }).press('Enter');
+    const dialog = page.getByRole('dialog', { name: /^Original page 1 of / });
+    const area = dialog.locator('.reflow-source-scroll');
+    await expect(area).toBeFocused();
+    await dialog.getByRole('button', { name: 'Enlarge' }).click();
+    await area.focus();
+    await expect.poll(async () => {
+      await page.keyboard.press('ArrowDown');
+      return area.evaluate(({ scrollTop }) => scrollTop);
+    }).toBeGreaterThan(0);
   });
 
   test('copying says what happened, and a failure stays until it is dismissed', async ({ page }) => {
@@ -698,7 +741,7 @@ test.describe('how a book looks', () => {
       const paragraph = [...document.querySelectorAll('.reflow-paragraph')].find(({ textContent }) => textContent.includes('Tallow'))!;
       const measure = () => paragraph.getBoundingClientRect().height;
       const before = measure();
-      for (const tag of ['sup', 'sub', 's']) {
+      for (const tag of ['sup', 'sub', 'del']) {
         const text = paragraph.lastChild as Text;
         const range = document.createRange();
         range.setStart(text, 4);
@@ -708,6 +751,81 @@ test.describe('how a book looks', () => {
       return [before, measure()];
     });
     expect(heights[1]).toBe(heights[0]);
+  });
+
+  test('draws tick boxes and fractions inside their lines without changing the text', async ({ page }) => {
+    await openFixture(page, 'marks.pdf');
+    const book = shownPages(page).first();
+    const block = (text: string) => book.locator('[data-block-id]').filter({ hasText: text });
+    const lineHeight = await block('The gas is off').evaluate((element) => parseFloat(getComputedStyle(element).lineHeight));
+
+    const line = block('cup of oil');
+    expect(await line.textContent()).toBe('Add cup of oil.');
+    const fraction = line.getByRole('img', { name: /^Fraction, see original page/ });
+    const [add, picture, cup] = [await phraseBox(page, 'Add'), (await fraction.boundingBox())!, await phraseBox(page, 'cup')];
+    expect(picture.x).toBeGreaterThan(add.right);
+    expect(picture.x + picture.width).toBeLessThan(cup.left);
+    // Pictures never push lines apart.
+    expect((await line.boundingBox())!.height).toBeCloseTo(lineHeight, 1);
+
+    const boxes = book.getByRole('img', { name: 'Tick box, see original page', exact: true });
+    await expect(boxes).toHaveCount(3);
+    for (const [index, text] of ['The gas is off', 'The doors are locked', 'The lamp is lit'].entries()) {
+      const item = block(text);
+      expect(await item.textContent()).toBe(text);
+      const [box, words] = [(await boxes.nth(index).boundingBox())!, await phraseBox(page, text)];
+      expect(box.x + box.width).toBeLessThan(words.left);
+      expect(Math.abs(box.y + box.height / 2 - words.middle)).toBeLessThan(lineHeight / 4);
+      expect((await item.boundingBox())!.height).toBeCloseTo(lineHeight, 1);
+    }
+    for (const canvas of await book.locator('.reflow-inline canvas').all()) {
+      await expect.poll(() => canvas.evaluate((element: HTMLCanvasElement) => {
+        const { data } = element.getContext('2d')!.getImageData(0, 0, element.width, element.height);
+        return data.some((value, index) => index % 4 === 0 && value < 128 && data[index + 3] === 255);
+      })).toBe(true);
+    }
+
+    await selectWithMouse(page, 'Add', 'of oil.');
+    expect(await copiedText(page)).toBe('Add cup of oil.');
+    await page.getByRole('button', { name: 'Highlight', exact: true }).click();
+    await expect(marks(page)).toHaveText(['Add cup of oil.']);
+    await expect(marks(page).getByRole('img')).toHaveCount(1);
+    await expect(message(page)).toHaveText('');
+    await boxes.first().click();
+    await expect(page.getByRole('dialog', { name: 'Original page 1 of 1' })).toBeVisible();
+  });
+
+  test('says that words are crossed out, but does not copy or count that', async ({ page }) => {
+    await openFixture(page, 'marks.pdf');
+    const line = shownPages(page).locator('[data-block-id]').filter({ hasText: 'lock the gate' });
+    await expect(line).toMatchAriaSnapshot(`
+      - paragraph:
+        - text: The keeper
+        - deletion: /crossed out. may/
+        - text: must lock the gate.
+    `);
+    expect(await line.textContent()).toBe('The keeper may must lock the gate.');
+    await selectWithMouse(page, 'The keeper', 'lock the gate.');
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe('The keeper may must lock the gate.');
+    expect(await copiedText(page)).toBe('The keeper may must lock the gate.');
+    await page.getByRole('button', { name: 'Highlight', exact: true }).click();
+    await expect.poll(async () => (await marks(page).allTextContents()).join('')).toBe('The keeper may must lock the gate.');
+  });
+
+  test('says at the place itself what the text lacks', async ({ page }) => {
+    await openFixture(page, 'annotations.pdf');
+    await expect(shownPages(page).getByRole('note').first()).toContainText('PDF page 1');
+    await openFixture(page, 'damaged.pdf');
+    const notes = shownPages(page).getByRole('note');
+    await expect(notes.filter({ hasText: 'PDF page 2 is damaged' })).toBeVisible();
+    const last = notes.filter({ hasText: 'PDF page 4 is damaged' });
+    await expect(last).toBeVisible();
+    // Right below the text that breaks off, not only in a panel.
+    const text = shownPages(page).locator('[data-block-id]').filter({ hasText: 'The ferryman counted the coins' });
+    const [above, below] = [(await text.boundingBox())!, (await last.boundingBox())!];
+    expect(below.y - (above.y + above.height)).toBeLessThan(60);
+    await last.getByRole('button', { name: 'View original page 4' }).click();
+    await expect(page.getByRole('dialog', { name: 'Original page 4 of 4' })).toBeVisible();
   });
 
   test('names all PDF pages of the visible spread', async ({ page }) => {
@@ -843,6 +961,51 @@ test.describe('on a narrow touch screen', () => {
       expect(seen.size).toBeGreaterThan(5);
     }
   });
+});
+
+test('a low window keeps a readable area and scrolls as a whole', async ({ page }) => {
+  // 1280 by 1024 at 400 % zoom.
+  await page.setViewportSize({ width: 320, height: 256 });
+  await openSample(page);
+  const area = (await stage(page).boundingBox())!;
+  expect(area.height).toBeGreaterThanOrEqual(256);
+  const lines = await shownPages(page).first().locator('.reflow-page-text').evaluate((element) => (
+    element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)
+  ));
+  expect(lines).toBeGreaterThanOrEqual(4);
+  await page.getByRole('button', { name: 'Next' }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole('button', { name: 'Next' })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('a file that is given up or replaced takes its worker with it', async ({ page }) => {
+  // PDF.js searches a damaged file from end to end, and does not listen while it does.
+  const buffer = Buffer.from('1 0 obj\n<<\n'.repeat(2_600_000));
+  buffer.write('%PDF-1.4\n');
+  const path = test.info().outputPath('endless.pdf');
+  writeFileSync(path, buffer);
+  for (const { view, label } of [{ view: 'reader', label: 'Open a PDF' }, { view: 'inspect', label: 'Local PDF' }]) {
+    await page.goto('about:blank');
+    await page.goto(`/app#${view}`);
+    const choose = page.getByLabel(label);
+    for (let turn = 0; turn < 3; turn += 1) {
+      await choose.setInputFiles(path);
+      await expect.poll(() => page.workers().length).toBeGreaterThan(0);
+      await page.waitForTimeout(300);
+    }
+    await expect.poll(() => page.workers().length, { timeout: 5000 }).toBe(1);
+    if (view === 'reader') {
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => page.workers().length, { timeout: 5000 }).toBe(0);
+    }
+  }
+});
+
+test('says that a sample needs a connection when it is not saved', async ({ page }) => {
+  await page.goto('/app#reader');
+  await page.route('**/fixtures/*.pdf', (route) => route.abort());
+  await page.getByRole('button', { name: 'Sample novel' }).click();
+  await expect(page.getByRole('alert')).toHaveText('The sample could not be loaded. Check your connection and try again.');
 });
 
 test('reports each page as it starts and always says when text came from a scan', async ({ page }) => {

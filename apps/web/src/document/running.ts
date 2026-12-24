@@ -42,6 +42,9 @@ function numberValue(token: string) {
  */
 function runningKeys(text: string, pageIndex: number) {
   const words = text.toLowerCase().replace(/[-–—|·•[\]()]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  // The last word of "Page 3 of 12" is a number too, but the one that counts is in the middle.
+  const of = /^(?:page )?(\d+) (?:of|\/) \d+$/.exec(words.join(' '));
+  if (of) return { keys: [`of|n${Number(of[1]) - pageIndex}`], onlyNumber: true };
   for (const at of [0, words.length - 1]) {
     const number = numberValue(words[at] ?? '');
     if (!number) continue;
@@ -50,9 +53,6 @@ function runningKeys(text: string, pageIndex: number) {
     const counted = `${rest.join(' ')}|${number.style}${number.value - pageIndex}`;
     return { keys: onlyNumber ? [counted] : [counted, words.join(' ')], onlyNumber };
   }
-  // "Page 3 of 12" keeps its number in the middle.
-  const of = /^page (\d+) of \d+$/.exec(words.join(' '));
-  if (of) return { keys: [`page of|n${Number(of[1]) - pageIndex}`], onlyNumber: true };
   return { keys: words.length > 0 ? [words.join(' ')] : [], onlyNumber: false };
 }
 
@@ -113,7 +113,10 @@ function continuesText(page: readonly Row[], before: readonly Row[] | undefined,
   const first = page.find(({ segments, text }) => !segments.includes(header) && text.length > 12);
   if (!first) return false;
   const last = before?.filter(({ text }) => text.length > 25 || endsSentence(text)).at(-1);
-  return /^\p{Ll}/u.test(first.text) || (last !== undefined && !endsSentence(last.text));
+  const margin = Math.max(0, ...before?.map(({ box }) => box[2]) ?? []);
+  // Only a line that runs to the margin shows that its sentence goes on. A line of verse does not.
+  const isFull = (row: Row) => row.box[2] > margin - row.size * 3 && row.text.length > 40;
+  return /^\p{Ll}/u.test(first.text) || (last !== undefined && isFull(last) && !endsSentence(last.text));
 }
 
 /** Repeated headers, footers and page numbers across the document. Anything doubtful stays in the text. */
@@ -141,13 +144,15 @@ export function findRunningContent(pages: readonly PageSegments[], bodySize: num
     const count = new Set(steady.map(({ page }) => page)).size;
     const isolated = steady.filter(({ clearance }) => clearance >= 1.6);
     if (count < enough || isolated.length < steady.length * 0.8) continue;
+    const isCounted = /\|[nr]-?\d+$/.test(key);
     const apart = steady.filter((candidate) => looksApart(candidate, bodySize)).length >= steady.length * 0.8;
     // "Question 4" counts just as a page number does.
-    if (!onlyNumber && /\|[nr]-?\d+$/.test(key) && !apart) continue;
+    if (!onlyNumber && isCounted && !apart) continue;
     const small = size <= bodySize * 0.93;
-    if (zone === 'top' && !small) {
+    // Numbers that head a poem or a lesson rise with the pages just as page numbers do.
+    if (zone === 'top' && (!small || (isCounted && !onlyNumber))) {
       const flowing = steady.filter(({ page, segment }) => continuesText(rowsOf[page]!, rowsOf[page - 1], segment)).length;
-      if (flowing < Math.max(1, steady.length * 0.2)) continue;
+      if (flowing < Math.max(1, steady.length * (isCounted ? 0.3 : 0.2))) continue;
     }
     for (const { segment } of steady) {
       reasons.set(segment, onlyNumber ? 'page-number' : zone === 'top' ? 'running-header' : 'running-footer');

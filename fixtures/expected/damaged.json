@@ -26,12 +26,26 @@
         1,
         1
       ],
-      "contains": []
+      "contains": [],
+      "loss": "content"
     },
     {
       "type": "paragraph",
       "pageIndex": 3,
       "text": "The ferryman counted the coins twice, and then a third time because the light was poor."
+    },
+    {
+      "type": "region",
+      "kind": "page",
+      "pageIndex": 3,
+      "bbox": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "contains": [],
+      "loss": "content"
     }
   ]
 }

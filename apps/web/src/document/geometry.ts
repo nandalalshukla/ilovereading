@@ -108,17 +108,17 @@ export function findOrientation(page: SourcePage): Orientation {
     const previous = page.runs[index - 1]!;
     const run = page.runs[index]!;
     if (directions[index] !== main && directions[index - 1] !== main) continue;
-    if (offAxis.has(run) || offAxis.has(previous) || isRightToLeft(run.text)) continue;
+    if (offAxis.has(run) || offAxis.has(previous) || isRightToLeft(run.text) || isRightToLeft(previous.text)) continue;
     const size = Math.max(run.fontSize, previous.fontSize) * page.height;
     const dx = (run.bbox[0] + run.bbox[2] - previous.bbox[0] - previous.bbox[2]) / 2 * page.width;
     const dy = (run.bbox[1] + run.bbox[3] - previous.bbox[1] - previous.bbox[3]) / 2 * page.height;
     const along = sideways ? -dy : dx;
     const across = sideways ? dx : dy;
-    // Only neighbouring words count, or a column drawn out of order would flip the page.
+    // Only words a space apart count, or lines of two columns drawn out of order would flip the page.
     const extent = (box: NormBox) => sideways ? (box[3] - box[1]) * page.height : (box[2] - box[0]) * page.width;
     const gap = Math.abs(along) - (extent(run.bbox) + extent(previous.bbox)) / 2;
     if (Math.abs(across) < size * 0.5) {
-      if (gap > size * 1.5) continue;
+      if (gap > size * 0.8) continue;
       if (along > 0) forward += 1;
       else backward += 1;
     } else if (sideways && Math.abs(across) < size * 3) {

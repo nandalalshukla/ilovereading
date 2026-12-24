@@ -38,6 +38,18 @@ export type GraphicRegion = {
   hiddenText?: true;
   /** Small drawing beside a line of text. Equal numbers on one page look identical. */
   mark?: number;
+  /** Images only. The file names a picture here that could not be decoded. */
+  missing?: true;
+  /** Vectors only. Drawings on top of the frames and tints that make up most of this one. */
+  parts?: NormBox[];
+};
+
+/** A form entry or comment that a reader can see on the page. */
+export type PageEntry = {
+  bbox: NormBox;
+  /** What was entered or written, when the file says so. A tick box has ☑ or ☐. */
+  text?: string;
+  tickBox?: true;
 };
 
 /** Reconstruction input for one page. */
@@ -50,6 +62,8 @@ export type SourcePage = {
   rotation?: 0 | 90 | 180 | 270;
   runs: TextRun[];
   graphics: GraphicRegion[];
+  /** Form entries, comments and stamps, without those that only mark text of the page. */
+  entries?: PageEntry[];
   /** Ink in a scan that no recognized word explains. Absent when nobody looked at the pixels. */
   unreadInk?: NormBox[];
   warnings: PageWarning[];
@@ -67,6 +81,8 @@ export type PageWarning =
   | 'annotations-not-in-text'
   /** The page has content that could not be decoded, so it may look blank. */
   | 'page-damaged'
+  /** Checking the page for damage took too long, so nobody knows whether it is complete. */
+  | 'damage-unchecked'
   /** A strike-through, fraction or similar mark changes the meaning and is not in the text. */
   | 'meaning-marks-lost'
   /** A picture or drawing with possible meaning is not shown. */
@@ -79,6 +95,20 @@ export type SourceSpan = { pageIndex: number; bbox: NormBox; start: number; end:
 /** Inline styling that carries meaning, over UTF-16 offsets [start, end) of the block text. */
 export type InlineStyle = { start: number; end: number; kind: 'superscript' | 'subscript' | 'strike' };
 
+/**
+ * A small picture of the source that stands between the words of a text block, drawn before
+ * the UTF-16 offset `at`. Several at one offset are in reading order.
+ */
+export type InlineRegion = {
+  at: number;
+  bbox: NormBox;
+  pageIndex: number;
+  /** `mark` is a tick box or bullet that shows a state, `icon` a picture, `fraction` a formula in the line. */
+  kind: 'mark' | 'fraction' | 'icon';
+  /** Text inside the picture, such as "1/2". For search and screen readers, not part of the block's text. */
+  extractedText?: string;
+};
+
 type BlockBase = {
   /** Stable within a revision and deterministic for identical input. */
   id: string;
@@ -88,7 +118,7 @@ type BlockBase = {
   confidence: number | null;
 };
 
-export type TextBlock = BlockBase & { styles?: InlineStyle[] } & (
+export type TextBlock = BlockBase & { styles?: InlineStyle[]; inlineRegions?: InlineRegion[] } & (
   | { type: 'heading'; level: 1 | 2 | 3; text: string }
   | { type: 'paragraph'; text: string }
   | { type: 'listItem'; text: string }
@@ -101,6 +131,12 @@ export type RegionBlock = BlockBase & {
   kind: 'figure' | 'table' | 'equation' | 'unknown' | 'page';
   /** Text extracted inside the region. For search and screen readers, never shown as prose. */
   extractedText: string;
+  /**
+   * Marks the place of something the text lacks. `picture`: the file holds a picture here that
+   * cannot be shown, so drawing the box gives nothing. `annotation`: a form entry or comment,
+   * which the picture does show. `content`: the page is damaged and may go on after this point.
+   */
+  loss?: 'picture' | 'annotation' | 'content';
 };
 
 export type Block = TextBlock | RegionBlock;

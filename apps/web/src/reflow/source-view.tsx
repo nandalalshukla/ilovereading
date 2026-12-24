@@ -24,6 +24,8 @@ export function SourceView({ pdf, initialPage, startsLarge, highlights, onClose 
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
+    // The browser would start on “Previous”, which does nothing on the first page. From here the arrow keys scroll.
+    element?.querySelector<HTMLElement>('.reflow-source-scroll')?.focus();
     return () => element?.close();
   }, []);
 

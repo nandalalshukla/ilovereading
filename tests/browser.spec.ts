@@ -57,8 +57,35 @@ test('an open book keeps its place while another view is used', async ({ page })
   await expect.poll(text).toEqual(words);
   expect(opened).toHaveLength(1);
   await expect(page.getByRole('heading', { name: 'Dictionary', level: 2 })).toHaveCount(0);
-  await stage.press('ArrowRight');
+  // The keys turn pages at once, without finding the book again.
+  await expect(stage).toBeFocused();
+  await page.keyboard.press('ArrowRight');
   await expect(pageStatus(page)).not.toHaveText(place);
+});
+
+test('returning to an open book does not move the window', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 600 });
+  await page.goto('/app#reader');
+  await page.getByRole('button', { name: 'Sample novel' }).click();
+  await expect(pageStatus(page)).toContainText(/Pages? 1/);
+  await page.evaluate(() => window.scrollTo(0, 40));
+  const top = await page.evaluate(() => window.scrollY);
+  // Clicking a link in the menu would scroll to the menu first.
+  const go = (view: string) => page.evaluate((hash) => { window.location.hash = hash; }, view);
+  await go('dictionary');
+  await expect(page.getByLabel('Word', { exact: true })).toBeVisible();
+  await go('reader');
+  await expect(page.getByRole('group', { name: 'Book text' })).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(top);
+});
+
+test('the menu stays on one line on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/app');
+  const tops = await page.getByRole('navigation', { name: 'Views' }).getByRole('link')
+    .evaluateAll((links) => links.map((link) => link.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 test('a book that finishes opening in the background does not take the focus', async ({ page }) => {

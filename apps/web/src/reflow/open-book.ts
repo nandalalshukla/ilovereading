@@ -1,8 +1,12 @@
-import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { loadReflowDocument } from '../document/load-document';
 import type { ReflowDocument } from '../document/model';
 import { planOcr } from '../ocr/plan-ocr';
-import { openPdf, readPdf } from '../pdf-source';
+import { readPdf } from '../pdf-source';
+import { openOwnedPdf } from '../storage/owned-pdf';
+import type { OwnedPdf } from '../storage/owned-pdf';
+import { bookFacts } from './book-facts';
+import type { BookFacts } from './book-facts';
 import type { SourcePageSize } from './source-geometry';
 import { sourcePageSize } from './source-render';
 
@@ -11,11 +15,12 @@ export type BookSource = { name: string; file: File } | { name: string; url: str
 export type OpenBook = {
   pdf: PDFDocumentProxy;
   document: ReflowDocument;
-  /** Displayed sizes of the pages that have picture regions. */
-  pageSizes: ReadonlyMap<number, SourcePageSize>;
+  facts: BookFacts;
 };
 
 export class BookError extends Error {}
+
+const sampleMissing = 'The sample could not be loaded. Check your connection and try again.';
 
 export type OpeningProgress = {
   /** Finished pages. */
@@ -45,46 +50,49 @@ async function readDocument(pdf: PDFDocumentProxy, signal: AbortSignal, onProgre
 
 async function sourceBlob(source: BookSource, signal: AbortSignal): Promise<Blob> {
   if ('file' in source) return source.file;
-  const response = await fetch(source.url, { signal });
-  if (!response.ok) throw new BookError('The sample could not be loaded. Check your connection and try again.');
-  return response.blob();
+  try {
+    const response = await fetch(source.url, { signal });
+    if (response.ok) return await response.blob();
+  } catch {
+    signal.throwIfAborted();
+  }
+  throw new BookError(sampleMissing);
 }
 
 /** The caller owns the book until it aborts the signal, which also stops the PDF worker. */
 export async function openBook(source: BookSource, signal: AbortSignal, onProgress: OnProgress): Promise<OpenBook> {
-  let task: PDFDocumentLoadingTask | undefined;
-  const destroy = () => {
-    void task?.destroy().catch(() => undefined);
-    task = undefined;
-  };
-  signal.addEventListener('abort', destroy, { once: true });
+  let opened: OwnedPdf | undefined;
+  const close = () => opened?.close();
+  signal.addEventListener('abort', close, { once: true });
   try {
     const blob = await sourceBlob(source, signal);
     const data = await readPdf(blob).catch((error: unknown) => {
       throw new BookError(error instanceof Error ? error.message : 'The file could not be read.');
     });
     signal.throwIfAborted();
-    task = openPdf(data);
-    const pdf = await task.promise;
+    opened = await openOwnedPdf({ data });
+    signal.throwIfAborted();
+    const pdf = await opened.promise;
     signal.throwIfAborted();
     const document = await readDocument(pdf, signal, onProgress);
     const pageSizes = new Map<number, SourcePageSize>();
-    for (const block of document.blocks) {
-      const pageIndex = block.type === 'region' ? block.sources[0]?.pageIndex : undefined;
-      if (pageIndex === undefined || pageSizes.has(pageIndex)) continue;
+    const picturePages = new Set(document.blocks.flatMap((block) => (
+      (block.type === 'region' ? block.sources : block.inlineRegions ?? []).map(({ pageIndex }) => pageIndex)
+    )));
+    for (const pageIndex of picturePages) {
       signal.throwIfAborted();
       // A page that cannot be measured still gets a placeholder and its original-page action.
       const size = await sourcePageSize(pdf, pageIndex).catch(() => undefined);
       if (size) pageSizes.set(pageIndex, size);
     }
     signal.throwIfAborted();
-    return { pdf, document, pageSizes };
+    return { pdf, document, facts: bookFacts(document, pageSizes) };
   } catch (error) {
-    signal.removeEventListener('abort', destroy);
-    destroy();
+    signal.removeEventListener('abort', close);
+    close();
     if (error instanceof BookError || signal.aborted) throw error;
     if (error instanceof Error && error.name === 'PasswordException') {
-      throw new BookError('This PDF is password-protected. The lab cannot open it yet.', { cause: error });
+      throw new BookError('This PDF is password-protected. This app cannot open it yet.', { cause: error });
     }
     throw new BookError('The PDF could not be opened. Try a different file.', { cause: error });
   }

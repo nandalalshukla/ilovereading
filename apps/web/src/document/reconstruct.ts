@@ -1,24 +1,28 @@
 import type {
-  Block, InlineStyle, NormBox, PageCoverage, PageWarning, ReflowDocument, SourcePage, TextRun,
+  Block, InlineRegion, InlineStyle, NormBox, PageCoverage, PageWarning, ReflowDocument, SourcePage, TextRun,
 } from './model.ts';
 import { lowOcrConfidence } from './model.ts';
 import { centerInside, findOrientation, makeFrame, median, unionAll } from './geometry.ts';
 import type { Box, Frame } from './geometry.ts';
-import { needsSpace, orderElements, toRows, toSegments } from './layout.ts';
+import { needsSpace, piecesOf, toRows, toSegments } from './layout.ts';
 import type { Element, Piece, Region, Row } from './layout.ts';
 import { isDisplaySize, readBlocks, readColumn, settleEdges, sizeTolerance } from './paragraphs.ts';
 import type { Column, ColumnEdges, Draft, TextDraft } from './paragraphs.ts';
+import { orderElements } from './reading-order.ts';
+import { placeEntries, readEntries } from './entries.ts';
+import { attachInline, findAnswerGrid } from './inline.ts';
 import { findRegions } from './regions.ts';
 import type { Omitted } from './regions.ts';
 import { findRepeatedInk, findRunningContent } from './running.ts';
 import {
-  appendText, buildVocabulary, dropFromEnd, endsSentence, hasFragileScript, hasUnknownCharacters, isRightToLeft,
-  isWholeWord, joinLines, joinsWithoutHyphen, joinsWithoutSpace, normalizeText,
+  appendText, buildVocabulary, dropFromEnd, endsSentence, hasFragileScript, hasPersianLetters, hasUnknownCharacters,
+  isRightToLeft, isWholeWord, joinLines, joinsHangul, joinsWithoutHyphen, joinsWithoutSpace, mayBreakHangul, normalizeText,
+  toArabicLetters,
 } from './text.ts';
 import type { TextBuilder, Vocabulary } from './text.ts';
 
 /** Part of every revision ID, so changed rules never reuse old block IDs. */
-const engineVersion = 2;
+const engineVersion = 3;
 const wholePage: NormBox = [0, 0, 1, 1];
 
 type PreparedPage = {
@@ -31,15 +35,16 @@ type PreparedPage = {
   keepWhole: boolean;
 };
 
-function preparePage(page: SourcePage): PreparedPage {
+function preparePage(page: SourcePage, toLetters: (text: string) => string): PreparedPage {
   const warnings = new Set(page.warnings);
   const { turns, certain, offAxis } = findOrientation(page);
   const frame = makeFrame(page, turns);
   const pieces: Piece[] = [];
   const offAxisPieces: Piece[] = [];
-  for (const run of page.runs) {
+  for (const [index, run] of page.runs.entries()) {
     const piece: Piece = {
-      run, text: normalizeText(run.text), box: frame.toFrame(run.bbox), source: run.bbox, size: run.fontSize * page.height,
+      run, text: normalizeText(toLetters(run.text)), box: frame.toFrame(run.bbox), source: run.bbox, size: run.fontSize * page.height, order: index,
+      ...(run.origin === 'digital' ? { drawn: index } : {}),
     };
     (offAxis.has(run) ? offAxisPieces : pieces).push(piece);
   }
@@ -95,7 +100,8 @@ type PageLayout = {
 function layoutPage(prepared: PreparedPage, pieces: Piece[], bodySize: number, repeatedInk: ReadonlySet<NormBox>): PageLayout {
   const { page, frame, offAxis, warnings } = prepared;
   const whole = (): PageLayout => ({
-    columns: [], leftovers: [], backdrops: [], omitted: [], whole: wholePageRegion([...pieces, ...offAxis], frame),
+    columns: [], leftovers: [], backdrops: [], omitted: [],
+    whole: { ...wholePageRegion([...pieces, ...offAxis], frame), ...(warnings.has('page-damaged') ? { loss: 'content' as const } : {}) },
   });
   if (prepared.keepWhole) return whole();
 
@@ -106,16 +112,26 @@ function layoutPage(prepared: PreparedPage, pieces: Piece[], bodySize: number, r
     if (repeatedInk.has(ink)) found.omitted.push({ box: frame.toFrame(ink), reason: 'decoration' });
   }
   const sideways = new Set(offAxis);
+  const entries = readEntries(page.entries ?? [], found.regions, found.backdrops, frame);
+  const { segments, alone } = attachInline(
+    toSegments(found.pieces.filter((piece) => !sideways.has(piece))), [...entries.regions.filter(({ inline }) => inline), ...entries.ticks],
+  );
+  const regions = [...entries.regions.filter(({ inline }) => !inline), ...alone];
+  const answers = findAnswerGrid(segments, regions, bodySize);
   const elements: Element[] = [
-    ...toSegments(found.pieces.filter((piece) => !sideways.has(piece))).map((segment) => ({ box: segment.box, segment })),
-    ...found.regions.map((region) => ({ box: region.box, region })),
+    ...segments.filter((segment) => !answers?.used.has(segment)).map((segment) => ({ box: segment.box, segment })),
+    ...[...regions.filter((region) => !answers?.used.has(region)), ...answers ? [answers.grid] : []].map((region) => ({ box: region.box, region })),
   ];
-  const leaves = orderElements(elements);
-  const columns = leaves?.map((leaf) => readColumn(leaf, page.pageIndex, bodySize, found.marks));
+  const order = orderElements(elements);
+  if (order?.doubtful) warnings.add('uncertain-order');
+  const columns = order?.leaves.map((leaf) => readColumn(leaf, page.pageIndex, bodySize, found.marks));
   if (!columns || columns.some((column) => column === null)) {
     warnings.add('uncertain-order');
     return whole();
   }
+  const readable = columns.filter((column) => column !== null);
+  for (const region of alone) if (entries.ticks.includes(region)) region.loss = 'annotation';
+  const unplaced = placeEntries(readable, entries.others);
   if (found.omitted.some(({ reason }) => reason === 'unplaced')) warnings.add('graphics-omitted');
   // Margin stamps and sideways labels have no place in the reading order.
   const strays = found.pieces.filter((piece) => sideways.has(piece));
@@ -123,7 +139,7 @@ function layoutPage(prepared: PreparedPage, pieces: Piece[], bodySize: number, r
     ? [{ kind: 'unknown', box: unionAll(strays.map(({ box }) => box)), pieces: strays }]
     : [];
   return {
-    columns: columns.filter((column) => column !== null), leftovers, backdrops: found.backdrops, omitted: found.omitted, whole: null,
+    columns: readable, leftovers: [...unplaced, ...leftovers], backdrops: found.backdrops, omitted: found.omitted, whole: null,
   };
 }
 
@@ -147,7 +163,7 @@ function joinInterrupted(drafts: readonly Draft[], bodySize: number): Draft[] {
   let open: TextDraft | null = null;
   for (const draft of drafts) {
     if (draft.kind === 'region') {
-      if (draft.wholePage || draft.region.inline) open = null;
+      if (draft.wholePage) open = null;
       joined.push(draft);
       continue;
     }
@@ -164,7 +180,8 @@ function joinInterrupted(drafts: readonly Draft[], bodySize: number): Draft[] {
       const broken = /\p{L}[-\u2010\u00AD]$/u.test(before) && lowercase;
       const unfinished = !endsSentence(before);
       const sameWeight = open.rows.at(-1)!.row.bold === draft.rows[0]!.row.bold;
-      const flowsOn = open.full && !draft.indented && (unfinished || usesIndents);
+      // The last of some short lines, as in an address, is as long as the longest one but complete.
+      const flowsOn = open.full && !draft.indented && (unfinished || usesIndents) && open.rows.at(-1)!.row.text.length >= 28;
       if (broken || (sameWeight && ((unfinished && lowercase && open.nearlyFull) || flowsOn))) {
         open.rows.push(...draft.rows);
         open.full = draft.full;
@@ -248,13 +265,36 @@ function tidyStyles(styles: readonly InlineStyle[], text: string): InlineStyle[]
   return tidy;
 }
 
-function buildText(draft: TextDraft, vocabulary: Vocabulary): TextBuilder & { styles: InlineStyle[] } {
+const middleX = (box: Box) => (box[0] + box[2]) / 2;
+
+/** Where a picture stands inside a piece of several words, at the nearest space. */
+function placeWithin(piece: Piece, region: Region) {
+  const share = (middleX(region.box) - piece.box[0]) / Math.max(1, piece.box[2] - piece.box[0]);
+  const spaces = [...piece.text.matchAll(/\s+(?=\S)/g)].map((match) => match.index + match[0].length);
+  const offset = share * piece.text.length;
+  return spaces.reduce((best, at) => Math.abs(at - offset) < Math.abs(best - offset) ? at : best, share < 0.5 ? 0 : piece.text.length);
+}
+
+type BuiltText = TextBuilder & { styles: InlineStyle[]; inlineRegions: InlineRegion[] };
+
+function buildText(draft: TextDraft, vocabulary: Vocabulary, frameOf: (pageIndex: number) => Frame): BuiltText {
   const builder: TextBuilder = { text: '', sources: [] };
   const styles: InlineStyle[] = [];
+  const inlineRegions: InlineRegion[] = [];
   for (const { row, pageIndex } of draft.rows) {
     let previous: Piece | undefined;
     const main = row.segments.flatMap(({ pieces }) => pieces.filter(({ size }) => size >= row.size * 0.95));
     const baseline = median(main.flatMap((piece) => Array.from(piece.text, () => baselineOf(piece))));
+    const direction = isRightToLeft(row.text) ? -1 : 1;
+    const waiting = row.segments.flatMap(({ inline = [] }) => inline).sort((a, b) => (middleX(a.box) - middleX(b.box)) * direction);
+    const place = (region: Region, at: number) => {
+      const inside = region.label ?? regionText(region.pieces);
+      inlineRegions.push({
+        at, pageIndex, kind: region.inline!, bbox: frameOf(pageIndex).toSource(padded(region.box, 0.75)),
+        ...(inside ? { extractedText: inside } : {}),
+      });
+    };
+    const isBefore = (region: Region, edge: number) => (edge - middleX(region.box)) * direction > 0;
     for (const piece of row.segments.flatMap(({ pieces }) => pieces)) {
       if (piece.duplicate) continue;
       let separator: '' | ' ' = ' ';
@@ -264,6 +304,8 @@ function buildText(draft: TextDraft, vocabulary: Vocabulary): TextBuilder & { st
         separator = needsSpace(previous, piece) ? ' ' : '';
       } else if (joinsWithoutSpace(builder.text, piece.text.trimStart())) {
         separator = '';
+      } else if (joinsHangul(builder.text, piece.text.trimStart(), vocabulary)) {
+        separator = '';
       } else if (/\p{L}[-\u2010\u00AD]\s*$/u.test(builder.text)) {
         const trailing = builder.text.length - builder.text.trimEnd().length;
         dropFromEnd(builder, trailing);
@@ -271,9 +313,17 @@ function buildText(draft: TextDraft, vocabulary: Vocabulary): TextBuilder & { st
         separator = '';
       }
       const before = builder.sources.length;
-      appendText(builder, previous ? piece.text : piece.text.trimStart(), separator, { pageIndex, bbox: piece.source });
-      if (builder.sources.length > before) {
-        const { start, end } = builder.sources.at(-1)!;
+      const text = previous ? piece.text : piece.text.trimStart();
+      appendText(builder, text, separator, { pageIndex, bbox: piece.source });
+      const added = builder.sources.length > before ? builder.sources.at(-1)! : undefined;
+      const [near, far] = direction > 0 ? [piece.box[0], piece.box[2]] : [piece.box[2], piece.box[0]];
+      while (waiting[0] && isBefore(waiting[0], far)) {
+        const region = waiting.shift()!;
+        const start = added?.start ?? builder.text.length;
+        place(region, direction < 0 || isBefore(region, near) ? start : start + placeWithin({ ...piece, text }, region));
+      }
+      if (added) {
+        const { start, end } = added;
         const script = scriptOf(piece, row, baseline);
         if (script) styles.push({ start, end, kind: script });
         if (piece.run.struck) styles.push({ start, end, kind: 'strike' });
@@ -281,8 +331,12 @@ function buildText(draft: TextDraft, vocabulary: Vocabulary): TextBuilder & { st
       previous = piece;
     }
     dropFromEnd(builder, builder.text.length - builder.text.trimEnd().length);
+    for (const region of waiting) place(region, builder.text.length);
   }
-  return { ...builder, styles: tidyStyles(styles, builder.text) };
+  return {
+    ...builder, styles: tidyStyles(styles, builder.text),
+    inlineRegions: inlineRegions.map((region) => ({ ...region, at: Math.min(region.at, builder.text.length) })),
+  };
 }
 
 function regionText(pieces: readonly Piece[]) {
@@ -306,6 +360,8 @@ function toRowText(pieces: readonly Piece[]) {
 /** Readable text with characters that the font did not name, or named unreliably. */
 function noteDoubtfulCharacters(draft: TextDraft, warningsOf: (pageIndex: number) => Set<PageWarning>) {
   for (const [index, { row, pageIndex }] of draft.rows.entries()) {
+    const next = draft.rows[index + 1];
+    if (next && mayBreakHangul(row.text, next.row.text)) warningsOf(pageIndex).add('possible-garbled-text');
     // A list's bullet often comes from a symbol font without names.
     const text = index === 0 && draft.type === 'listItem' ? row.text.replace(/^\p{Co}\s*/u, '') : row.text;
     const recognized = row.segments[0]!.pieces[0]!.run.origin === 'ocr';
@@ -338,12 +394,13 @@ function revisionOf(pages: readonly SourcePage[]) {
 
 const padding = 2;
 
-function padded(box: Box): Box {
-  return [box[0] - padding, box[1] - padding, box[2] + padding, box[3] + padding];
+function padded(box: Box, by = padding): Box {
+  return [box[0] - by, box[1] - by, box[2] + by, box[3] + by];
 }
 
 export function reconstruct(pages: SourcePage[]): ReflowDocument {
-  const prepared = pages.map(preparePage);
+  const isPersian = pages.some(({ runs }) => runs.some(({ text }) => hasPersianLetters(text)));
+  const prepared = pages.map((page) => preparePage(page, isPersian ? String : toArabicLetters));
   const digital = prepared.flatMap(({ pieces }) => pieces.filter(({ run }) => run.origin === 'digital'));
   const recognized = prepared.flatMap(({ pieces }) => pieces.filter(({ run }) => run.origin === 'ocr'));
   const digitalSize = findBodySize(digital);
@@ -383,11 +440,15 @@ export function reconstruct(pages: SourcePage[]): ReflowDocument {
   const drafts: Draft[] = layouts.flatMap(({ columns, leftovers, backdrops, whole }, index) => {
     const { pageIndex } = prepared[index]!.page;
     if (whole) return [{ kind: 'region' as const, region: whole, pageIndex, wholePage: true as const }];
-    return placeBackdrops([
+    // Nobody knows what a damaged page would have said after the text that could be read.
+    const rest: Draft[] = prepared[index]!.warnings.has('page-damaged')
+      ? [{ kind: 'region', region: { ...wholePageRegion([], prepared[index]!.frame), loss: 'content' }, pageIndex, wholePage: true }]
+      : [];
+    return [...placeBackdrops([
       ...columns.flatMap((column) =>
         readBlocks(column, settleEdges(column.edges, edges, bodySizeOf(pageIndex)), documentPitch, bodySizeOf(pageIndex))),
       ...leftovers.map((region) => ({ kind: 'region' as const, region, pageIndex })),
-    ], backdrops, pageIndex);
+    ], backdrops, pageIndex), ...rest];
   });
 
   const levels = markHeadings(drafts, bodySizeOf);
@@ -415,11 +476,12 @@ export function reconstruct(pages: SourcePage[]): ReflowDocument {
         id: nextId(pageIndex),
         type: 'region',
         kind: isPage ? 'page' : region.kind,
-        extractedText: regionText(region.pieces),
+        extractedText: region.label ?? regionText(region.pieces),
         sources: [{
           pageIndex, start: 0, end: 0,
           bbox: isPage ? wholePage : frameOf.get(pageIndex)!.toSource(padded(region.box)),
         }],
+        ...(region.loss ? { loss: region.loss } : {}),
         origin: 'rendered-source',
         confidence: null,
       });
@@ -429,9 +491,10 @@ export function reconstruct(pages: SourcePage[]): ReflowDocument {
     for (const { row, pageIndex } of draft.rows) {
       const own = row.segments.flatMap(({ pieces }) => pieces.map(({ run }) => run));
       coverageOf.get(pageIndex)!.inBlocks += own.length;
+      coverageOf.get(pageIndex)!.inRegions += row.segments.flatMap(piecesOf).length - own.length;
       runs.push(...own);
     }
-    const { text, sources, styles } = buildText(draft, vocabulary);
+    const { text, sources, styles, inlineRegions } = buildText(draft, vocabulary, (pageIndex) => frameOf.get(pageIndex)!);
     noteDoubtfulCharacters(draft, (pageIndex) => warningsOf.get(pageIndex)!);
     // Runs of invisible characters are counted but leave nothing to read.
     if (!text) continue;
@@ -440,6 +503,7 @@ export function reconstruct(pages: SourcePage[]): ReflowDocument {
       origin: runs.some(({ origin }) => origin === 'ocr') ? 'ocr' as const : 'digital' as const,
       confidence: averageConfidence(runs),
       ...(styles.length > 0 ? { styles } : {}),
+      ...(inlineRegions.length > 0 ? { inlineRegions } : {}),
     };
     blocks.push(draft.type === 'heading'
       ? { ...base, type: 'heading', level: levels.get(draft) ?? 3 }

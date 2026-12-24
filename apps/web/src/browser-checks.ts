@@ -71,10 +71,10 @@ export function checkBrowser() {
   return runChecks([
     ['Secure connection', () => window.isSecureContext],
     ['Drawing pages', () => Boolean(document.createElement('canvas').getContext('2d'))],
-    ['Text recognition engine (WebAssembly)', () => typeof WebAssembly === 'object'],
+    ['Text recognition', () => typeof WebAssembly === 'object'],
     ['Offline use', () => 'serviceWorker' in navigator],
     ['Work in the background', checkWorker],
-    ['Saving data (IndexedDB)', checkIndexedDB],
-    ['Saving files (private file system)', checkPrivateFiles],
+    ['Saving data', checkIndexedDB],
+    ['Saving files', checkPrivateFiles],
   ]);
 }

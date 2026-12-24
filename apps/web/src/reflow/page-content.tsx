@@ -1,23 +1,15 @@
-import { createContext, Fragment as Group, memo, useContext, useEffect, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { Block, InlineStyle, RegionBlock, TextBlock, TextRange } from '../document/model';
-import { markerLength, pictureAbove, splitByHighlights, splitByStyles } from './paginate';
+import type { Block, RegionBlock, TextBlock } from '../document/model';
+import { FactsContext, SourceContext } from './book-context';
+import type { BookFacts, PageNotice } from './book-facts';
+import { leadingPictures, markerWidth, TextFragment } from './inline-text';
+import type { BlockHighlight } from './inline-text';
+import { markerLength, marksLoss, pictureAbove } from './paginate';
 import type { Fragment } from './paginate';
 import { cropSize, isLowPicture, regionActionSize } from './source-geometry';
-import type { CropSize, SourcePageSize } from './source-geometry';
+import type { CropSize } from './source-geometry';
 import { renderCrop } from './source-render';
-
-export type BlockHighlight = { id: string; range: TextRange };
-
-export type PageSource = {
-  pdf: PDFDocumentProxy;
-  pages: ReadonlyMap<number, SourcePageSize>;
-  viewOriginal: (pageIndex: number, isLarge: boolean) => void;
-};
-
-/** Absent while measuring, when pictures only need to hold their space. */
-export const SourceContext = createContext<PageSource | null>(null);
 
 export type ContentArea = { width: number; height: number };
 
@@ -31,7 +23,10 @@ const regionNames: Record<RegionBlock['kind'], string> = {
 
 const sourceNumber = (block: RegionBlock) => (block.sources[0]?.pageIndex ?? 0) + 1;
 
-type PageSizes = ReadonlyMap<number, SourcePageSize>;
+type PageSizes = BookFacts['pageSizes'];
+
+/** Kept free under a picture as high as a page, for a notice of a few lines on a narrow screen. */
+const noticeRoom = 120;
 
 /** A picture as low as a line of text has its action beside it, so that it does not get a second line below. */
 function hasActionBeside(block: RegionBlock, pages: PageSizes) {
@@ -121,7 +116,7 @@ function RegionPicture({ block, size }: { block: RegionBlock; size: CropSize }) 
   );
 }
 
-function textClass(blocks: readonly Block[], index: number, block: TextBlock, fragment: Fragment, pages: PageSizes) {
+function textClass(blocks: readonly Block[], index: number, block: TextBlock, fragment: Fragment, { notices, apart }: BookFacts) {
   const previous = blocks[index - 1];
   const names = [`reflow-${block.type}`];
   if (block.type === 'heading') names.push(`reflow-level-${block.level}`);
@@ -129,12 +124,15 @@ function textClass(blocks: readonly Block[], index: number, block: TextBlock, fr
   if (block.type === 'heading' && blocks[index + 1]?.type === 'heading') names.push('reflow-before-heading');
   if (block.type !== 'heading' && previous?.type === 'heading') names.push('reflow-headed');
   if (block.type === 'caption' && previous?.type === 'region') names.push('reflow-under-picture');
-  if (previous?.type === 'region' || pictureAbove(blocks, index - 1)) names.push('reflow-after-region');
-  if (block.type === 'paragraph' && previous?.type === 'paragraph') names.push('reflow-indented');
-  if (block.type === 'listItem' && previous?.type === 'listItem') names.push('reflow-next-item');
-  // The source may draw a bullet as a shape. A check box is shown as a low picture before its text instead.
-  const isShownAbove = previous?.type === 'region' && hasActionBeside(previous, pages);
-  if (block.type === 'listItem' && markerLength(block.text) === 0 && !isShownAbove) names.push('reflow-unmarked');
+  // A picture with a notice has its link above that, so the notice ends without the room of a link.
+  const endsWithNotice = notices.has(index - 1) && previous?.type === 'region' && !marksLoss(blocks, index - 1);
+  if (!endsWithNotice && (previous?.type === 'region' || pictureAbove(blocks, index - 1) || notices.has(index - 1))) names.push('reflow-after-region');
+  const hasPicture = leadingPictures(block).length > 0;
+  if (hasPicture) names.push('reflow-hanging');
+  if (block.type === 'paragraph' && previous?.type === 'paragraph' && !apart.has(index)) names.push(hasPicture ? 'reflow-next-item' : 'reflow-indented');
+  if (block.type === 'listItem' && previous?.type === 'listItem' && !apart.has(index)) names.push('reflow-next-item');
+  // The source drew the bullet as a shape.
+  if (block.type === 'listItem' && markerLength(block.text) === 0 && !hasPicture) names.push('reflow-unmarked');
   if (!fragment.isStart) names.push('reflow-continued');
   return names.join(' ');
 }
@@ -148,53 +146,28 @@ function longestWord(text: string) {
   return longest;
 }
 
-/** Room for a bullet or number, in em. Short ones share a width, so items 9 and 10 line up. */
-const markerWidth = (marker: string) => (
-  /^[^\p{L}\p{N}([]/u.test(marker) ? 1.1 : Math.max(2, marker.trimEnd().length * 0.55 + 0.4)
-);
-
-const styleElements = { superscript: 'sup', subscript: 'sub', strike: 's' } as const;
-
-/** Styles nest around text that is itself unchanged, because selections and highlights count its characters. */
-function StyledText({ text, start, end, styles }: { text: string; start: number; end: number; styles: readonly InlineStyle[] | undefined }) {
-  if (!styles?.some((style) => style.start < end && style.end > start)) return text.slice(start, end);
-  return splitByStyles(text, start, end, styles).map((part) => (
-    <Group key={part.start}>
-      {part.kinds.reduce<ReactNode>((content, kind) => {
-        const Element = styleElements[kind];
-        return <Element>{content}</Element>;
-      }, part.text)}
-    </Group>
-  ));
-}
-
-function TextFragment({ block, fragment, highlights, onHighlight }: {
-  block: TextBlock;
-  fragment: Fragment;
-  highlights: readonly BlockHighlight[];
-  onHighlight: ((id: string, element: HTMLElement) => void) | undefined;
+/** Says at the place itself that something is missing there. Not part of the text, so it cannot be selected or copied. */
+function Notice({ notices, linked, spaceBelow }: {
+  notices: readonly PageNotice[];
+  /** The picture above it already has a link to its page. */
+  linked: RegionBlock | null;
+  spaceBelow: number;
 }) {
-  const range = (from: number, to: number) => {
-    if (highlights.length === 0) return <StyledText text={block.text} start={from} end={to} styles={block.styles} />;
-    return splitByHighlights(block.text, from, to, highlights).map((part) => {
-      const id = part.highlightIds.at(-1);
-      const text = <StyledText key={part.start} text={block.text} start={part.start} end={part.start + part.text.length} styles={block.styles} />;
-      return id === undefined ? text : (
-        <mark
-          key={part.start} data-highlight-id={id}
-          onClick={(event) => {
-            if (window.getSelection()?.isCollapsed !== false) onHighlight?.(id, event.currentTarget);
-          }}
-        >
-          {text}
-        </mark>
-      );
-    });
-  };
-  const { start, end } = fragment;
-  const marker = block.type === 'listItem' && start === 0 ? Math.min(markerLength(block.text), end) : 0;
-  if (marker === 0) return range(start, end);
-  return <><span className="reflow-marker">{range(0, marker)}</span>{range(marker, end)}</>;
+  const source = useContext(SourceContext);
+  return (
+    <div className="reflow-notice" role="note" style={{ paddingBlockEnd: `calc(.5em + ${spaceBelow}px)` }}>
+      {notices.map(({ pageIndex, text }) => (
+        <div key={pageIndex}>
+          <p>{text}</p>
+          {pageIndex !== linked?.sources[0]?.pageIndex && (
+            <button type="button" className="reflow-link" onClick={() => source?.viewOriginal(pageIndex, false)}>
+              View original page {pageIndex + 1}
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function BlockFragment({ blocks, fragment, area, highlights, onHighlight }: {
@@ -206,65 +179,76 @@ function BlockFragment({ blocks, fragment, area, highlights, onHighlight }: {
 }) {
   const { blockIndex: index, start, end, above, below } = fragment;
   const block = blocks[index];
-  const pages = useContext(PageSizeContext);
+  const facts = useContext(FactsContext);
+  const { pageSizes: pages } = facts;
   if (!block) return null;
+  const notices = fragment.isEnd ? facts.notices.get(index) : undefined;
+  if (block.type === 'region' && notices && marksLoss(blocks, index)) {
+    return (
+      <div data-block-index={index} data-region-id={block.id} className="reflow-region" style={{ paddingBlockStart: above }}>
+        <Notice notices={notices} linked={null} spaceBelow={below} />
+      </div>
+    );
+  }
   if (block.type === 'region') {
     const span = block.sources[0];
     const isBeside = hasActionBeside(block, pages);
     const size = cropSize(
       span?.bbox ?? [0, 0, 1, 1], span && pages.get(span.pageIndex),
       area.width - (isBeside ? regionActionSize : 0),
-      area.height - (isBeside ? 0 : regionActionSize) - captionRoom(blocks, index, area),
+      Math.max(1, area.height - (isBeside ? 0 : regionActionSize) - captionRoom(blocks, index, area) - (notices ? noticeRoom : 0)),
     );
     const names = ['reflow-region'];
     if (blocks[index - 1]?.type === 'caption' && !pictureAbove(blocks, index - 1)) names.push('reflow-under-caption');
     if (blocks[index - 1]?.type === 'heading') names.push('reflow-headed');
-    if (isBeside && blocks[index + 1]?.type === 'listItem') names.push('reflow-check-box');
     return (
-      <div
-        data-block-index={index} data-region-id={block.id} data-action={isBeside ? 'beside' : 'below'} className={names.join(' ')}
-        style={{ paddingBlock: `${above}px ${below}px` }}
-      >
-        <RegionPicture block={block} size={size} />
-        {isBeside && <SideAction block={block} />}
-        {!isBeside && blocks[index + 1]?.type !== 'caption' && <RegionAction block={block} spaceBelow={0} />}
-      </div>
+      <>
+        <div
+          data-block-index={index} data-region-id={block.id} data-action={isBeside ? 'beside' : 'below'} className={names.join(' ')}
+          style={{ paddingBlock: `${above}px ${notices ? 0 : below}px` }}
+        >
+          <RegionPicture block={block} size={size} />
+          {isBeside && <SideAction block={block} />}
+          {!isBeside && blocks[index + 1]?.type !== 'caption' && <RegionAction block={block} spaceBelow={0} />}
+        </div>
+        {notices && <Notice notices={notices} linked={block} spaceBelow={below} />}
+      </>
     );
   }
 
   const picture = fragment.isEnd ? pictureAbove(blocks, index) : null;
   const action = picture && !hasActionBeside(picture, pages) ? picture : null;
   const isHeading = block.type === 'heading';
-  const marker = block.type === 'listItem' ? block.text.slice(0, markerLength(block.text)) : '';
+  const marker = markerWidth(block, pages);
+  const notice = notices && <Notice notices={notices} linked={action} spaceBelow={below} />;
   const text = {
     'data-block-index': index,
     'data-block-id': block.id,
     'data-start': start,
     'data-end': end,
-    className: textClass(blocks, index, block, fragment, pages),
+    className: textClass(blocks, index, block, fragment, facts),
     style: {
       ...(above > 0 ? { '--above': `${above}px` } : {}),
-      ...(below > 0 && !action ? { '--below': `${below}px` } : {}),
+      ...(below > 0 && !action && !notice ? { '--below': `${below}px` } : {}),
       ...(isHeading ? { '--longest': Math.max(1, longestWord(block.text)) } : {}),
-      ...(marker ? { '--marker': `${markerWidth(marker)}em` } : {}),
+      ...(marker > 0 ? { '--marker': `${marker}em` } : {}),
     } as CSSProperties,
   };
   const content = <TextFragment block={block} fragment={fragment} highlights={highlights} onHighlight={onHighlight} />;
   if (isHeading) {
     // The lab already uses levels 1 to 3 for the app, the view and the book.
     const Heading = (['h4', 'h5', 'h6'] as const)[block.level - 1] ?? 'h6';
-    return <Heading {...text}>{content}</Heading>;
+    return <><Heading {...text}>{content}</Heading>{notice}</>;
   }
-  if (block.type === 'listItem') return <li {...text}>{content}</li>;
+  if (block.type === 'listItem') return <><li {...text}>{content}</li>{notice && <li className="reflow-notice-item">{notice}</li>}</>;
   return (
     <>
       <p {...text}>{content}</p>
-      {action && <RegionAction block={action} spaceBelow={below} />}
+      {action && <RegionAction block={action} spaceBelow={notice ? 0 : below} />}
+      {notice}
     </>
   );
 }
-
-export const PageSizeContext = createContext<ReadonlyMap<number, SourcePageSize>>(new Map());
 
 const noHighlights: readonly BlockHighlight[] = [];
 

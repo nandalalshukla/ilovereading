@@ -1,4 +1,4 @@
-import type { NormBox } from '../document/model';
+import type { InlineRegion, NormBox, TextBlock } from '../document/model';
 
 /** Page as shown: width and height in points after the page's own rotation. */
 export type SourcePageSize = { width: number; height: number; rotation: number };
@@ -38,4 +38,25 @@ export function cropSize(
   const height = Math.max(1, (yMax - yMin) * page.height);
   const scale = Math.min(pixelsPerPoint, maxWidth / width, maxHeight / height);
   return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
+}
+
+/** Height in em that a picture inside a line may have. A fraction needs more than a letter, and the line limits it too. */
+const inlineHeights = { mark: [0.8, 1.1], icon: [0.8, 1.3], fraction: [1.3, 3] } as const;
+const maxInlineWidth = 12;
+
+/** Height in em and the shape of a picture inside a line, in the same proportion to the text as in the source. */
+export function inlineSize(
+  { at, bbox, kind, pageIndex }: InlineRegion, { sources }: TextBlock, pages: ReadonlyMap<number, SourcePageSize>,
+) {
+  const page = pages.get(pageIndex);
+  const onPage = sources.filter((span) => span.pageIndex === pageIndex);
+  const line = onPage.find(({ start, end }) => start <= at && at <= end) ?? onPage[0];
+  if (!page || !line) return { height: 1, ratio: 1 };
+  const [left, top, right, bottom] = displayBox(bbox, page.rotation);
+  const [, lineTop, , lineBottom] = displayBox(line.bbox, page.rotation);
+  const ratio = ((right - left) * page.width) / ((bottom - top) * page.height);
+  const natural = (bottom - top) / (lineBottom - lineTop);
+  if (!(ratio > 0) || !Number.isFinite(ratio) || !Number.isFinite(natural)) return { height: 1, ratio: 1 };
+  const [least, most] = inlineHeights[kind];
+  return { height: Math.min(most, Math.max(least, natural), maxInlineWidth / ratio), ratio };
 }

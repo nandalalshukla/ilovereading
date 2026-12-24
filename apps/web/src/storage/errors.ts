@@ -11,6 +11,7 @@ export type StorageErrorCode =
   | 'unreadable-pdf'
   | 'slow'
   | 'busy'
+  | 'replaced'
   | 'unavailable'
   | 'io';
 
@@ -29,6 +30,7 @@ const explanations: Record<StorageErrorCode, Explanation> = {
   'unreadable-pdf': (name) => `${name} is damaged or not a real PDF. Add another copy, or delete it.`,
   slow: (name) => `Counting the pages of ${name} took too long, so it was stopped. The file is stored, but it may open slowly.`,
   busy: (name) => `Another tab is already working on ${name}.`,
+  replaced: (name) => `The stored copy of ${name} was repaired, so this step stopped. Start it again.`,
   unavailable: 'This browser does not let the app store files here, so no PDF can be added. Private browsing can cause this.',
   io: 'The browser could not finish this step. Try again.',
 };

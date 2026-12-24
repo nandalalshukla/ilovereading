@@ -1,9 +1,9 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { offlineBundle } from './build/offline-bundle.ts';
+import { offlineBundle, pdfAssets } from './build/offline-bundle.ts';
 
 export default defineConfig({
-  plugins: [react(), offlineBundle()],
+  plugins: [react(), pdfAssets(), offlineBundle()],
   build: {
     // Parallel checkouts of the same workspace can build side by side.
     outDir: process.env.READER_OUT_DIR ?? 'dist',

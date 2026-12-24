@@ -43,78 +43,71 @@
     {
       "type": "paragraph",
       "pageIndex": 0,
-      "text": "Add"
-    },
-    {
-      "type": "region",
-      "kind": "equation",
-      "pageIndex": 0,
-      "bbox": [
-        0.2213,
-        0.4111,
-        0.2435,
-        0.4389
-      ],
-      "contains": [
-        "3",
-        "4"
+      "text": "Add cup of oil.",
+      "inline": [
+        {
+          "kind": "fraction",
+          "before": "cup of oil.",
+          "bbox": [
+            0.2213,
+            0.4111,
+            0.2435,
+            0.4389
+          ],
+          "text": "3/4"
+        }
       ]
     },
     {
-      "type": "paragraph",
+      "type": "listItem",
       "pageIndex": 0,
-      "text": "cup of oil."
-    },
-    {
-      "type": "region",
-      "kind": "figure",
-      "pageIndex": 0,
-      "bbox": [
-        0.15,
-        0.4667,
-        0.175,
-        0.4833
-      ],
-      "contains": []
+      "text": "The gas is off",
+      "inline": [
+        {
+          "kind": "mark",
+          "before": "The gas is off",
+          "bbox": [
+            0.15,
+            0.4667,
+            0.175,
+            0.4833
+          ]
+        }
+      ]
     },
     {
       "type": "listItem",
       "pageIndex": 0,
-      "text": "The gas is off"
-    },
-    {
-      "type": "region",
-      "kind": "figure",
-      "pageIndex": 0,
-      "bbox": [
-        0.15,
-        0.5037,
-        0.175,
-        0.5204
-      ],
-      "contains": []
-    },
-    {
-      "type": "listItem",
-      "pageIndex": 0,
-      "text": "The doors are locked"
-    },
-    {
-      "type": "region",
-      "kind": "figure",
-      "pageIndex": 0,
-      "bbox": [
-        0.15,
-        0.5407,
-        0.175,
-        0.5574
-      ],
-      "contains": []
+      "text": "The doors are locked",
+      "inline": [
+        {
+          "kind": "mark",
+          "before": "The doors are locked",
+          "bbox": [
+            0.15,
+            0.5037,
+            0.175,
+            0.5204
+          ]
+        }
+      ]
     },
     {
       "type": "listItem",
       "pageIndex": 0,
-      "text": "The lamp is lit"
+      "text": "The lamp is lit",
+      "inline": [
+        {
+          "kind": "mark",
+          "before": "The lamp is lit",
+          "bbox": [
+            0.15,
+            0.5407,
+            0.175,
+            0.5574
+          ]
+        }
+      ]
     },
     {
       "type": "listItem",

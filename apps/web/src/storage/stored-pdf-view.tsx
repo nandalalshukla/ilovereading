@@ -79,7 +79,7 @@ export function StoredPdfView({ book, onClose }: { book: StoredBook; onClose: ()
             </form>
           </div>
           <PageImage document={document} number={page} />
-          <SavedText key={page} bookId={book.id} pageIndex={page - 1} />
+          <SavedText key={`${book.fileId}:${page}`} bookId={book.id} pageIndex={page - 1} />
         </>
       )}
     </section>
@@ -140,7 +140,8 @@ function SavedText({ bookId, pageIndex }: { bookId: string; pageIndex: number })
     <details>
       <summary>Saved text for this page</summary>
       {saved.truncated && <p>This page has more text than can be saved. The rest was left out.</p>}
-      {saved.text ? <pre>{saved.text}</pre> : <p>No text was found on this page. It may be a scan.</p>}
+      {saved.damaged && <p>This page is damaged, so text may be missing.</p>}
+      {saved.text ? <pre>{saved.text}</pre> : <p>No text was found on this page.{!saved.damaged && ' It may be a scan.'}</p>}
     </details>
   );
 }

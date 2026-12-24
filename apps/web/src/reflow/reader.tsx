@@ -6,8 +6,10 @@ import { coverageNotes, formatPages, plainSummary } from './coverage-notes';
 import { rangesFromDom } from './dom-selection';
 import { createPosition, normalizeRanges, quoteText, resolveLocator, sourceBoxes, sourcePageAt, sourcePagesOf } from './locator';
 import type { OpenBook } from './open-book';
-import { PageContent, PageSizeContext, SourceContext } from './page-content';
-import type { BlockHighlight, PageSource } from './page-content';
+import { FactsContext, SourceContext } from './book-context';
+import type { PageSource } from './book-context';
+import type { BlockHighlight } from './inline-text';
+import { PageContent } from './page-content';
 import { PagedView } from './paged-view';
 import type { TurnHandle } from './paged-view';
 import { firstTextOffset, pageAt } from './paginate';
@@ -36,7 +38,7 @@ export function Reader({ book, title, settings, onSettings }: {
   settings: ReaderSettings;
   onSettings: (settings: ReaderSettings) => void;
 }) {
-  const { document: text, pdf, pageSizes } = book;
+  const { document: text, pdf, facts } = book;
   const { blocks, revisionId } = text;
   const stage = useRef<HTMLDivElement>(null);
   const measureHost = useRef<HTMLDivElement>(null);
@@ -75,7 +77,7 @@ export function Reader({ book, title, settings, onSettings }: {
   const notes = useMemo(() => coverageNotes(text), [text]);
   const warningCount = notes.filter(({ kind }) => kind === 'warning').length;
   const source = useMemo<PageSource>(
-    () => ({ pdf, pages: pageSizes, viewOriginal: (pageIndex, isLarge) => setOriginal({ pageIndex, isLarge }) }), [pdf, pageSizes],
+    () => ({ pdf, viewOriginal: (pageIndex, isLarge) => setOriginal({ pageIndex, isLarge }) }), [pdf],
   );
   const indexById = useMemo(() => new Map(blocks.map(({ id }, index) => [id, index])), [blocks]);
 
@@ -309,12 +311,12 @@ export function Reader({ book, title, settings, onSettings }: {
       )}
 
       <div
-        ref={stage} className="reflow-stage" tabIndex={0} role="group"
+        ref={stage} className="reflow-stage" data-view-focus tabIndex={0} role="group"
         aria-label="Book text" aria-describedby="reflow-keys"
         style={layout ? typography(layout.settings, layout.geometry) as CSSProperties : undefined}
         onCopy={onCopy} onPointerDown={() => setPanel(null)}
       >
-        <PageSizeContext value={pageSizes}>
+        <FactsContext value={facts}>
           <SourceContext value={source}>
             {layout && pageCount > 0 && (isScroll ? (
               <ScrollView
@@ -328,7 +330,7 @@ export function Reader({ book, title, settings, onSettings }: {
               />
             ))}
           </SourceContext>
-        </PageSizeContext>
+        </FactsContext>
         {layout && pageCount === 0 && (
           <p className="reflow-empty">No text was found in this PDF. Use “Original” to see its pages.</p>
         )}

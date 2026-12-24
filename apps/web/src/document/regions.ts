@@ -4,7 +4,7 @@ import {
 } from './geometry.ts';
 import type { Box, Frame } from './geometry.ts';
 import {
-  isProse, isTabular, isThinRule, joinRegions, piecesText, segmentText, takeInside, toRows, toSegments,
+  isOptions, isProse, isTabular, isThinRule, joinRegions, piecesText, segmentText, takeInside, toRows, toSegments,
 } from './layout.ts';
 import type { Piece, Region, Row } from './layout.ts';
 import { isMonospaced, listMarker } from './text.ts';
@@ -99,7 +99,7 @@ function mergeOverlapping(regions: Region[]) {
     for (let right = left + 1; right < merged.length; right += 1) {
       const a = merged[left]!;
       const b = merged[right]!;
-      if (overlapArea(a.box, b.box) <= Math.min(areaOf(a.box), areaOf(b.box)) * 0.3) continue;
+      if (a.loss !== b.loss || overlapArea(a.box, b.box) <= Math.min(areaOf(a.box), areaOf(b.box)) * 0.3) continue;
       merged[left] = joinRegions(a, b);
       merged.splice(right, 1);
       right = left;
@@ -110,7 +110,7 @@ function mergeOverlapping(regions: Region[]) {
 
 /** Axis numbers sit just outside the drawing they belong to. */
 function absorbLabels(region: Region, pieces: readonly Piece[], bodySize: number) {
-  if (region.kind !== 'figure') return pieces;
+  if (region.kind !== 'figure' || region.loss) return pieces;
   const reach = bodySize * 1.5;
   const near: Piece[] = [];
   const box: Box = [region.box[0] - reach, region.box[1] - reach, region.box[2] + reach, region.box[3] + reach];
@@ -157,13 +157,16 @@ function findFractions(rules: readonly Box[], pieces: readonly Piece[], bodySize
     }
     if (members.length === 0) continue;
     for (const piece of members) taken.add(piece);
-    found.push({ rule, region: { kind: 'equation', box: union(rule, unionAll(members.map(({ box }) => box))), pieces: members, inline: true } });
+    const label = above.length > 0 && below.length > 0 ? `${piecesText(above)}/${piecesText(below)}` : piecesText(members);
+    found.push({ rule, region: { kind: 'equation', box: union(rule, unionAll(members.map(({ box }) => box))), pieces: members, inline: 'fraction', label } });
   }
   return found;
 }
 
-/** Above this many, pictures between words would break the text into fragments. */
-const maxInlineMarks = 8;
+/** Above this many, drawing each picture on its own would slow the reader down. */
+const maxInlineMarks = 60;
+/** A bullet is smaller than any box to tick, in units of the text size. */
+const largestDot = 0.55;
 
 /**
  * Marks that look the same down one edge are bullets. Marks that differ there show a state,
@@ -184,8 +187,12 @@ function sortMarks(found: readonly { box: Box; mark: number }[], pieces: readonl
     // Boxes with and without a tick are equally large. A bullet below them is not.
     const sameEdge = starts.filter((other) => Math.abs(other.box[0] - box[0]) < bodySize * 0.3 &&
       Math.abs(heightOf(other.box) - heightOf(box)) < bodySize * 0.25);
-    const repeated = starts.filter((other) => other.mark === mark).length > 1;
-    (repeated && sameEdge.every((other) => other.mark === mark) ? marks : states).push(box);
+    const isLevel = (other: Box) => overlap(other[1], other[3], box[1], box[3]) > heightOf(box) * 0.4;
+    // "Yes" and "No" on one line each have a box, which looks the same until it is ticked.
+    const isAnswer = heightOf(box) >= bodySize * largestDot && (
+      starts.some((other) => other.box !== box && isLevel(other.box)) || pieces.some((piece) => piece.box[2] <= box[0] && isLevel(piece.box)));
+    const repeated = heightOf(box) < bodySize * largestDot || starts.filter((other) => other.mark === mark).length > 1;
+    (repeated && !isAnswer && sameEdge.every((other) => other.mark === mark) ? marks : states).push(box);
   }
   return { marks, states, between };
 }
@@ -214,16 +221,33 @@ export function findRegions(
   const fractions = findFractions(rules, pieces, bodySize);
   const inFraction = new Set(fractions.map(({ rule }) => rule));
 
-  for (const { kind, box, mark, hiddenText } of boxes.sort((a, b) => areaOf(b.box) - areaOf(a.box))) {
+  /** Leaves out a frame or tint, and keeps what is drawn on it apart from the text. */
+  const omitFrame = (box: Box, parts: readonly NormBox[] = []) => {
+    omit(box, 'decoration');
+    for (const part of parts.map((own) => frame.toFrame(own))) {
+      const { inside } = takeInside(pieces, part);
+      const rows = rowsOf(inside);
+      if (isProse(rows)) backdrops.push({ kind: 'figure', box: part, pieces: [] });
+      else if (!isDecoration(rows, part)) claim({ kind: 'figure', box: part, pieces: inside });
+    }
+  };
+
+  for (const { kind, box, mark, hiddenText, missing, parts } of boxes.sort((a, b) => areaOf(b.box) - areaOf(a.box))) {
     if (mark !== undefined || (kind === 'vector' && isThinRule(box))) continue;
     const { inside } = takeInside(pieces, box);
+    if (missing) {
+      const region: Region = { kind: 'figure', box, pieces: [], loss: 'picture' };
+      if (inside.length > 0) backdrops.push(region);
+      else claim(region);
+      continue;
+    }
     if (kind === 'image' && isScannedText(box, hiddenText === true, unreadInk !== undefined, inside, pageArea)) {
       omit(box, 'text-background');
       if (!unreadInk && areaOf(box) >= pageArea * 0.5) regions.push(...findScanGaps(box, inside, frame));
       continue;
     }
     if (kind === 'vector' && areaOf(box) >= pageArea * 0.95) {
-      omit(box, 'decoration');
+      omitFrame(box, parts);
       continue;
     }
     const rows = rowsOf(inside);
@@ -237,7 +261,7 @@ export function findRegions(
       }
     }
     if (kind === 'vector' && inside.length > 0 && isDecoration(rows, box)) {
-      omit(box, 'decoration');
+      omitFrame(box, parts);
       continue;
     }
     claim({ kind: kind === 'vector' && isTabular(rows) ? 'table' : 'figure', box, pieces: inside });
@@ -250,6 +274,8 @@ export function findRegions(
     const { inside } = takeInside(pieces, box);
     // A shaded panel or a frame around text that was read holds nothing more.
     if (isProse(rowsOf(inside))) omit(box, 'decoration');
+    // A ticked box is often read as a letter or two, which would say nothing in its label.
+    else if (heightOf(box) < bodySize * 1.8 && widthOf(box) < bodySize * 1.8) claim({ kind: 'figure', box, pieces: inside, inline: 'mark', label: '' });
     else claim({ kind: 'figure', box, pieces: inside });
   }
   for (const table of findRuledTables(rules.filter((rule) => !inFraction.has(rule)), pieces)) claim(table);
@@ -270,7 +296,13 @@ export function findRegions(
   for (const box of marks) omit(box, 'bullet');
   const tooMany = between.length > maxInlineMarks;
   if (tooMany) for (const box of between) omit(box, 'unplaced');
-  for (const box of [...states, ...tooMany ? [] : between]) merged.push({ kind: 'figure', box, pieces: [], inline: true });
+  for (const box of [...states, ...tooMany ? [] : between]) {
+    const isSquare = widthOf(box) < heightOf(box) * 1.25 && heightOf(box) < widthOf(box) * 1.25;
+    merged.push({ kind: 'figure', box, pieces: [], inline: states.includes(box) || isSquare ? 'mark' : 'icon' });
+  }
+  for (const region of merged) {
+    if (!region.inline && !region.loss && region.kind === 'figure' && region.pieces.length === 0 && heightOf(region.box) < bodySize * 1.8) region.inline = 'icon';
+  }
   return { regions: merged, backdrops, pieces, marks, omitted, wholePage: false };
 }
 
@@ -317,13 +349,24 @@ function isContents(rows: readonly Row[]) {
     values.every((value, index) => index === 0 || Number.isNaN(value) || !(value < values[index - 1]!));
 }
 
+/** Rows of single letters, as in a word search. Their order down and across is the content. */
+export function findLetterGrid(rows: readonly Row[], start: number) {
+  let end = start;
+  while (end < rows.length) {
+    const cells = rows[end]!.text.split(' ');
+    if (cells.length < 5 || cells.filter((cell) => /^[\p{Script=Latin}\d]$/u.test(cell)).length < cells.length * 0.8) break;
+    end += 1;
+  }
+  return end - start >= 3 ? end : null;
+}
+
 /** Consecutive rows whose short cells share column edges, without any drawn lines. */
 export function findPlainTable(rows: readonly Row[], start: number, bodySize: number) {
   let end = start;
   let previous: Row | undefined;
   while (end < rows.length) {
     const row = rows[end]!;
-    if (row.segments.length < 2) break;
+    if (row.segments.length < 2 || isOptions(row)) break;
     if (previous) {
       const aligned = row.segments.filter(({ box }) => previous!.segments.some((other) =>
         Math.abs(other.box[0] - box[0]) < bodySize * 0.6 || Math.abs(other.box[2] - box[2]) < bodySize * 0.6 ||

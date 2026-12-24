@@ -1,10 +1,8 @@
 import { centerInside, heightOf, median, middleOf, overlap, unionAll, widthOf } from './geometry.ts';
 import type { Box } from './geometry.ts';
-import {
-  isRegion, isTabular, segmentText, toRows,
-} from './layout.ts';
+import { isOptions, isRegion, isTabular, piecesOf, segmentText, startsWithMark, toRows } from './layout.ts';
 import type { Leaf, Region, Row, Segment } from './layout.ts';
-import { belongsToEquation, captionStart, findPlainTable, isEquation, isWordless } from './regions.ts';
+import { belongsToEquation, captionStart, findLetterGrid, findPlainTable, isEquation, isWordless } from './regions.ts';
 import { endsSentence, isMonospaced } from './text.ts';
 
 export type TextDraft = {
@@ -42,11 +40,7 @@ export type ColumnEdges = {
   /** Set when a single line says nothing about where its column ends. */
   unknown?: true;
 };
-type Item = {
-  row: Row;
-  /** The rest of a line after something inline. Its position says nothing about paragraphs. */
-  follows?: 'text' | 'mark';
-} | { region: Region };
+type Item = { row: Row } | { region: Region };
 export type Column = {
   items: Item[];
   edges: ColumnEdges;
@@ -62,15 +56,15 @@ const dash = /^[–—-]\s/;
 const enumerator = /^(?:\(?(?:\d{1,3}|[a-z]|[ivx]{1,5})[.)]|\[\d{1,3}\])\s+\S/i;
 const capitalLetter = /^([A-Z])\.\s+\S/;
 
-/** "M. Rossi" begins with an initial. "B. Second point" follows an A or comes before a C. */
+/** "J. Harlow" begins with an initial. A list has an A, or at least three letters in a row. */
 function isInitial(row: Row, rows: readonly Row[]) {
-  const letter = capitalLetter.exec(row.text)?.[1];
-  if (!letter) return false;
-  const code = letter.charCodeAt(0);
-  return !rows.some(({ text }) => {
-    const other = capitalLetter.exec(text)?.[1];
-    return other !== undefined && Math.abs(other.charCodeAt(0) - code) === 1;
-  });
+  const code = capitalLetter.exec(row.text)?.[1]?.charCodeAt(0);
+  if (code === undefined) return false;
+  const letters = new Set(rows.flatMap(({ text }) => capitalLetter.exec(text)?.[1]?.charCodeAt(0) ?? []));
+  let [first, last] = [code, code];
+  while (letters.has(first - 1)) first -= 1;
+  while (letters.has(last + 1)) last += 1;
+  return !(last - first >= 2 || (first === 65 && last > first));
 }
 
 function sameSize(a: number, b: number, tolerance: number) {
@@ -114,48 +108,11 @@ function findCode(rows: readonly Row[], start: number) {
   return end - start >= 2 ? end : null;
 }
 
-/** Cuts a line at the things that stand between its words, so they keep their place in the sentence. */
-function placeInline(row: Row, inline: readonly Region[]): Item[] {
-  const all = row.segments.flatMap(({ pieces }) => pieces);
-  const rest = all.map(({ text }) => text).join(' ');
-  const isMath = inline.some(({ kind }) => kind === 'equation');
-  if (isMath && isWordless(rest)) {
-    // Nothing but symbols around the fraction, so the whole line is one formula.
-    const pieces = [...all, ...inline.flatMap((region) => region.pieces)];
-    return [{ region: { kind: 'equation', box: unionAll([row.box, ...inline.map(({ box }) => box)]), pieces } }];
-  }
-  const items: Item[] = [];
-  let follows: 'text' | 'mark' | undefined;
-  const add = (pieces: typeof all) => {
-    const segments = row.segments.flatMap((segment) => {
-      const own = segment.pieces.filter((piece) => pieces.includes(piece));
-      return own.length > 0 ? [{ pieces: own, box: unionAll(own.map(({ box }) => box)), size: segment.size }] : [];
-    });
-    if (segments.length === 0) return;
-    const [part] = toRows(segments);
-    items.push(follows ? { row: part!, follows } : { row: part! });
-  };
-  let left = all;
-  const middleX = (box: Box) => (box[0] + box[2]) / 2;
-  for (const region of [...inline].sort((a, b) => a.box[0] - b.box[0])) {
-    const before = left.filter(({ box }) => middleX(box) < middleX(region.box));
-    add(before);
-    items.push({ region });
-    follows = before.length > 0 || follows === 'text' ? 'text' : 'mark';
-    left = left.filter((piece) => !before.includes(piece));
-  }
-  add(left);
-  return items;
-}
-
-/** The line that a small picture stands in, if any. */
-function lineOf(region: Region, rows: readonly Row[]) {
-  const beside = rows.filter(({ box, size }) => overlap(box[1], box[3], region.box[1], region.box[3]) >
-    Math.min(heightOf(box), heightOf(region.box)) * 0.5 &&
-    region.box[0] < box[2] + size * 2 && region.box[2] > box[0] - size * 3);
-  if (beside.length === 0) return undefined;
-  const level = middleOf(region.box);
-  return beside.reduce((a, b) => Math.abs(middleOf(b.box) - level) < Math.abs(middleOf(a.box) - level) ? b : a);
+/** A line of nothing but symbols around a fraction is one formula. */
+function asFormula(row: Row): Region | null {
+  const inline = row.segments.flatMap(({ inline: own = [] }) => own);
+  if (!inline.some(({ inline: kind }) => kind === 'fraction') || !isWordless(row.text)) return null;
+  return { kind: 'equation', box: unionAll([row.box, ...inline.map(({ box }) => box)]), pieces: row.segments.flatMap(piecesOf) };
 }
 
 /** Merges a leaf's segments into rows. Null when the rows look like columns nobody could separate. */
@@ -167,7 +124,7 @@ export function readColumn(leaf: Leaf, pageIndex: number, bodySize: number, mark
   for (let index = 0; index < rows.length; index += 1) {
     // A page set entirely in a typewriter face is prose, not a code sample.
     const code = codeRows < rows.length * 0.6 ? findCode(rows, index) : null;
-    const end = code ?? findPlainTable(rows, index, bodySize);
+    const end = code ?? findLetterGrid(rows, index) ?? findPlainTable(rows, index, bodySize);
     if (end === null) {
       kept.push(rows[index]!);
       continue;
@@ -176,18 +133,18 @@ export function readColumn(leaf: Leaf, pageIndex: number, bodySize: number, mark
     regions.push({
       kind: code ? 'unknown' : 'table',
       box: unionAll(cells.map(({ box }) => box)),
-      pieces: cells.flatMap(({ segments }) => segments.flatMap(({ pieces }) => pieces)),
+      pieces: cells.flatMap(({ segments }) => segments.flatMap(piecesOf)),
     });
     index = end - 1;
   }
-  const ambiguous = kept.filter(({ segments, size }) => segments.some((segment, index) => {
+  const ambiguous = kept.filter((row) => !isOptions(row) && row.segments.some((segment, index, segments) => {
     const next = segments[index + 1];
-    if (!next || next.box[0] - segment.box[2] < size * 2.5) return false;
+    if (!next || next.box[0] - segment.box[2] < row.size * 2.5) return false;
     return !/^[\d.\sivxlc]+$/i.test(segmentText(next)) && segmentText(segment).length > 4;
   }));
   if (ambiguous.length >= 3 && ambiguous.length >= kept.length * 0.25 && !kept.every((row) => row.segments.length === 1)) {
     if (!isTabular(ambiguous) || ambiguous.length < kept.length) return null;
-    regions.push({ kind: 'table', box: unionAll(kept.map(({ box }) => box)), pieces: kept.flatMap(({ segments }) => segments.flatMap(({ pieces }) => pieces)) });
+    regions.push({ kind: 'table', box: unionAll(kept.map(({ box }) => box)), pieces: kept.flatMap(({ segments }) => segments.flatMap(piecesOf)) });
     kept.length = 0;
   }
 
@@ -202,21 +159,13 @@ export function readColumn(leaf: Leaf, pageIndex: number, bodySize: number, mark
     }
   }
 
-  // Small pictures in a line of text, whether or not they were found as marks.
-  const inline = new Map<Row, Region[]>();
-  const blocks: Region[] = [];
-  for (const region of regions) {
-    const line = region.inline || heightOf(region.box) < bodySize * 1.8 && region.pieces.length === 0 ? lineOf(region, kept) : undefined;
-    if (line) inline.set(line, [...inline.get(line) ?? [], region]);
-    else blocks.push(region);
-  }
-
-  const items: Item[] = [...kept.map((row): Item => ({ row })), ...blocks.map((region): Item => ({ region }))]
-    .sort((a, b) => middleOf('row' in a ? a.row.box : a.region.box) - middleOf('row' in b ? b.row.box : b.region.box))
-    .flatMap((item) => {
-      const within = 'row' in item ? inline.get(item.row) : undefined;
-      return 'row' in item && within ? placeInline(item.row, within) : [item];
-    });
+  const items = [
+    ...kept.map((row): Item => {
+      const region = asFormula(row);
+      return region ? { region } : { row };
+    }),
+    ...regions.map((region): Item => ({ region })),
+  ].sort((a, b) => middleOf('row' in a ? a.row.box : a.region.box) - middleOf('row' in b ? b.row.box : b.region.box));
 
   const lefts = new Map<number, number>();
   for (const { box } of kept) lefts.set(Math.round(box[0] / 3), (lefts.get(Math.round(box[0] / 3)) ?? 0) + 1);
@@ -297,14 +246,14 @@ export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: nu
       resumes = true;
       continue;
     }
-    const { row, follows } = item;
+    const { row } = item;
     // Large type is set tighter than body text.
     const pitch = Math.min(row.size * pitchRatio, bodySize * pitchRatio + Math.max(0, row.size - bodySize) * 1.2);
-    if (!follows && isEquation(row, previous, rowAt(index + 1), left, pitch)) {
-      const region: Region = { kind: 'equation', box: row.box, pieces: row.segments.flatMap(({ pieces }) => pieces) };
+    if (isEquation(row, previous, rowAt(index + 1), left, pitch)) {
+      const region: Region = { kind: 'equation', box: row.box, pieces: row.segments.flatMap(piecesOf) };
       const absorb = (part: Row) => {
         region.box = unionAll([region.box, part.box]);
-        region.pieces.push(...part.segments.flatMap(({ pieces }) => pieces));
+        region.pieces.push(...part.segments.flatMap(piecesOf));
       };
       const last: TextDraft | null = open;
       while (last && last.rows.length > 0 && belongsToEquation(last.rows.at(-1)!.row, region.box, row.size)) {
@@ -336,13 +285,17 @@ export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: nu
     const inBlock = indent > row.size * 0.7 && Math.abs(previousIndent - indent) < row.size * 0.3;
     const block = inBlock ? indentedBlock(index) : null;
     const edge = block ? block.right : right;
+    // Widths of words are estimates, so a sentence that visibly goes on needs more room to be broken.
+    const goesOn = previous !== undefined && !endsSentence(previous.text) && /^\p{Ll}/u.test(row.text);
     const endedShort = previous !== undefined &&
-      previous.box[2] + row.size * 0.25 + firstWordWidth(row) < edge - row.size * 0.5;
+      previous.box[2] + row.size * 0.25 + firstWordWidth(row) < edge - row.size * (goesOn ? 2 : 0.5);
     const afterList: boolean = open?.type === 'listItem';
     const marked = marks.some((mark) =>
       centerInside(mark, [row.box[0] - row.size * 2.5, row.box[1], row.box[0], row.box[3]]));
-    const isList: boolean = follows === 'mark' || marked || bullet.test(row.text) && !(dash.test(row.text) && /["“”]/.test(row.text)) ||
-      (enumerator.test(row.text) && follows !== 'text' && !isInitial(row, rows) && (!previous || spaced || endedShort || afterList || indent > row.size * 0.8));
+    const ticked = startsWithMark(row.segments[0]!) &&
+      (!previous || spaced || endedShort || afterList || endsSentence(previous.text) || isOptions(row));
+    const isList: boolean = ticked || marked || bullet.test(row.text) && !(dash.test(row.text) && /["“”]/.test(row.text)) ||
+      (enumerator.test(row.text) && !isInitial(row, rows) && (!previous || spaced || endedShort || afterList || indent > row.size * 0.8));
     const hanging = afterList && listTextStart !== null && Math.abs(row.box[0] - listTextStart) < row.size * 0.8;
     const isQuotation = block !== null && block.rows >= 3 && block.right < right - row.size * 0.8 && !/^["“‘]/.test(row.text);
     const newIndent = indent > row.size * 0.7 && !hanging && (
@@ -351,21 +304,21 @@ export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: nu
     // Titles are centred or ragged, so their line ends say nothing about paragraphs.
     const continuesTitle = previous !== undefined && !spaced && !restyled &&
       isDisplaySize(row, row.size, bodySize);
-    const isCaption = !follows && captionStart.test(row.text) && (!previous || spaced || endedShort || restyled);
+    const isCaption = captionStart.test(row.text) && (!previous || spaced || endedShort || restyled);
 
-    if (!open || spaced || restyled || isList || isCaption || (!continuesTitle && (newIndent || endedShort))) {
+    if (!open || spaced || restyled || isList || isCaption || (previous && isOptions(previous)) || (!continuesTitle && (newIndent || endedShort))) {
       open = {
         kind: 'text', type: isList ? 'listItem' : isCaption ? 'caption' : 'paragraph', pageIndex,
-        rows: [], size: row.size, resumes: resumes && !cell && !follows, indented: indent > row.size * 0.7 && !isList && !follows,
-        full: false, nearlyFull: false, isolated: !follows && (!previous || spaced), cell,
+        rows: [], size: row.size, resumes: resumes && !cell, indented: indent > row.size * 0.7 && !isList,
+        full: false, nearlyFull: false, isolated: !previous || spaced, cell,
       };
       drafts.push(open);
       resumes = false;
-      const marker = isList && !marked && !follows ? row.text.indexOf(' ') + 1 : 0;
+      const marker = isList && !marked && !ticked ? row.text.indexOf(' ') + 1 : 0;
       const textSegment = row.segments[1];
       listTextStart = !isList ? null : textSegment && segmentText(row.segments[0]!).length <= marker
         ? textSegment.box[0]
-        : row.box[0] + widthOf(row.box) * marker / row.text.length;
+        : ticked ? row.segments[0]!.pieces[0]!.box[0] : row.box[0] + widthOf(row.box) * marker / row.text.length;
     }
     open.rows.push({ row, pageIndex });
     open.full = !edges.unknown && row.box[2] >= right - row.size * 2;

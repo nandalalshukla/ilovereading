@@ -102,6 +102,7 @@ The highest mean among bad pages was 76.7 and the lowest among good pages was 85
 ## Failed and open cases
 
 - Confidence says nothing about text Tesseract never detected. Cleaning fixed the two causes found here. Others may exist. Ink outside the word boxes is now shown as a picture, which covers a missed line of ordinary size. On `noisy-faded.pdf` the page number was neither read nor shown, so small faint text can still be lost.
+- Words below a confidence of 75 do not explain the ink under them (`wordsThatExplainInk`). A signature, ticked boxes and handwriting that OCR turned into noise are shown again. On a poor scan some printed words therefore appear twice, as text and in a picture.
 - The ink check was tried on the six corpus files, five scan fixtures and the reviewer's synthetic scans. It found every drawing and reported nothing on pages of plain text, except a page number that OCR had missed. It takes about 15 ms per page, plus the 100 dpi rendering for scans with a text layer. No real scan was tested.
 - Missed page numbers become small pictures, unless they return at the same height on three pages. Then they are left out and recorded.
 - Scans near 50 dpi, or 100 dpi with heavy noise, are unusable. They were flagged. A page near 60 dpi can hold 4% errors without a flag.
@@ -116,7 +117,7 @@ The highest mean among bad pages was 76.7 and the lowest among good pages was 85
 ## Contract issues for the lead
 
 - `SourcePage` has no place for dropped runs or the reason for `ocr-failed`. `PageCoverage` therefore counts merged runs only. `recognizeSourcePageWithReport` returns both until the contract has a field.
-- Reconstruction adds `low-confidence-ocr` below 60. The warning set here at 80 is a superset, so the two agree in practice, but one constant would be clearer.
+- OCR and reconstruction share one limit of 80, `lowOcrConfidence` in `document/model.ts`.
 
 ## Resume point
 

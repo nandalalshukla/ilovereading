@@ -78,22 +78,48 @@ const buttonLabels: Partial<Record<Status, string>> = {
   failed: 'Try again',
 };
 
-function statusText(status: Status, replaced: number) {
+/** What the last press of the button found. */
+type Result = { purpose: 'save' | 'check'; replaced: number };
+
+const updateText = 'A new version of this app is saved too. It starts when you open the app again after closing all its tabs.';
+
+function readyText({ purpose, replaced }: Result) {
+  if (replaced > 0) return `Ready to use offline. ${replaced === 1 ? 'One damaged file was' : `${replaced} damaged files were`} replaced.`;
+  return purpose === 'check' ? 'Ready to use offline. Every file was checked and none is damaged.' : 'Ready to use offline.';
+}
+
+function statusText(status: Status, result: Result) {
   switch (status) {
     case 'checking': return 'Checking the files saved for offline use…';
-    case 'preparing': return 'Saving files for offline use…';
-    case 'ready': return replaced > 0
-      ? `Ready to use offline. ${replaced === 1 ? 'One damaged file was' : `${replaced} damaged files were`} replaced.`
-      : 'Ready to use offline.';
+    case 'preparing': return result.purpose === 'check' ? 'Checking every saved file…' : 'Saving files for offline use…';
+    case 'ready': return readyText(result);
     default: return '';
   }
+}
+
+/** Calls back once a newer version has saved all its files and waits for this one to close. */
+function watchForUpdate(onSaved: () => void) {
+  const stop = new AbortController();
+  const { signal } = stop;
+  void navigator.serviceWorker.getRegistration(workerPath).then((registration) => {
+    if (!registration || signal.aborted) return;
+    const look = () => {
+      // During the very first setup the worker passes through the same state, with none before it.
+      if (registration.waiting && registration.active && !signal.aborted) onSaved();
+      registration.installing?.addEventListener('statechange', look, { signal });
+    };
+    registration.addEventListener('updatefound', look, { signal });
+    look();
+  }, () => undefined);
+  return () => stop.abort();
 }
 
 export function OfflineSetup() {
   const supported = import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator;
   const [status, setStatus] = useState<Status>(() => supported && labController() ? 'checking' : 'empty');
-  const [replaced, setReplaced] = useState(0);
+  const [result, setResult] = useState<Result>({ purpose: 'save', replaced: 0 });
   const [progress, setProgress] = useState<Progress>();
+  const [updateSaved, setUpdateSaved] = useState(false);
 
   useEffect(() => {
     if (!supported) return;
@@ -106,31 +132,43 @@ export function OfflineSetup() {
     return () => { active = false; };
   }, [supported]);
 
+  const isSetUp = supported && status !== 'empty' && status !== 'preparing';
+  useEffect(() => (isSetUp ? watchForUpdate(() => setUpdateSaved(true)) : undefined), [isSetUp]);
+
   async function prepare() {
+    const purpose = status === 'ready' ? 'check' : 'save';
+    setResult({ purpose, replaced: 0 });
     setStatus('preparing');
     setProgress(undefined);
     try {
-      await navigator.serviceWorker.register(workerPath, { updateViaCache: 'none' });
+      const registration = await navigator.serviceWorker.register(workerPath, { updateViaCache: 'none' });
       const controller = await waitForControl(AbortSignal.timeout(20_000));
       const report = await askWorker(controller, 'prepare', setProgress);
-      setReplaced(report.replaced);
+      setResult({ purpose, replaced: report.replaced });
       setStatus(report.state === 'ready' ? 'ready' : 'failed');
+      // The server may only have a newer version, whose files cannot repair this one.
+      if (report.state !== 'ready') await registration.update();
     } catch {
       setStatus('failed');
     }
   }
 
-  const buttonLabel = buttonLabels[status];
+  const isCheck = status === 'preparing' && result.purpose === 'check';
+  const buttonLabel = isCheck ? 'Checking…' : buttonLabels[status];
+  const isBroken = status === 'incomplete' || status === 'failed';
   return (
     <section aria-labelledby="offline-setup">
       <h2 id="offline-setup">Offline use</h2>
       {supported ? (
         <>
           <p>Save the app, the samples, English text recognition and the dictionary in this browser, so they work without a connection.</p>
-          {status === 'incomplete' && (
+          {isBroken && updateSaved && (
+            <p role="alert">This version has missing or damaged files, but a new version is saved. Close all tabs of this app and open it again.</p>
+          )}
+          {status === 'incomplete' && !updateSaved && (
             <p role="alert">Some files saved for offline use are missing or damaged. Connect to the internet and repair them.</p>
           )}
-          {status === 'failed' && (
+          {status === 'failed' && !updateSaved && (
             <p role="alert">Not all files could be saved. The ones already saved are kept. Check your connection and try again.</p>
           )}
           <div className="controls">
@@ -140,12 +178,12 @@ export function OfflineSetup() {
             )}
             {status === 'preparing' && progress && (
               <>
-                <progress aria-label="Offline download" max={progress.totalBytes} value={progress.doneBytes} />
+                <progress aria-label={isCheck ? 'Offline check' : 'Offline download'} max={progress.totalBytes} value={progress.doneBytes} />
                 <span>{megabytes(progress.doneBytes)} of {megabytes(progress.totalBytes)} MB</span>
               </>
             )}
           </div>
-          <p role="status">{statusText(status, replaced)}</p>
+          <p role="status">{[statusText(status, result), status === 'ready' && updateSaved && updateText].filter(Boolean).join(' ')}</p>
         </>
       ) : <p>This copy of the app cannot be saved for offline use. That needs the published version at a secure (HTTPS) address.</p>}
     </section>

@@ -1,4 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { extractSourcePage } from '../document/extract-page';
+import { DamageCheck } from '../document/page-damage';
 import { extractText } from '../pdf-source';
 import { StorageError, toStorageError } from './errors';
 import { checkpointPage, getBook, setPageCount } from './journal';
@@ -12,11 +14,16 @@ type Options = { signal: AbortSignal; onProgress: (done: number, total: number) 
 /** PDF.js keeps every byte range it has read, so a long job reopens the file to release them. */
 const reopenAfterBytes = 64 * 1024 * 1024;
 
-async function readPage(document: PDFDocumentProxy, pageIndex: number, signal: AbortSignal): Promise<PageResult> {
+async function readPage(document: PDFDocumentProxy, damage: DamageCheck, pageIndex: number, signal: AbortSignal): Promise<PageResult> {
   const page = await document.getPage(pageIndex + 1);
   try {
     const { text, truncated } = await extractText(page, signal);
-    return { status: 'text', text, truncated };
+    // The check only asks whether the page shows anything. Following its drawing is slow, and text answers that already.
+    const shown = text.trim() ? {
+      pageIndex, width: 0, height: 0, graphics: [], warnings: [],
+      runs: [{ text, bbox: [0, 0, 1, 1] as const, origin: 'digital' as const, fontSize: 0 }],
+    } : await extractSourcePage(page, signal);
+    return { status: 'text', text, truncated, ...(await damage.isDamaged(shown) ? { damaged: true } : {}) };
   } finally {
     page.cleanup();
   }
@@ -35,33 +42,39 @@ async function processPages(bookId: string, { signal, onProgress }: Options) {
   async function open() {
     pdf?.close();
     bytesRead = 0;
-    pdf = await openStoredPdf(bookId, {
+    const opened = await openStoredPdf(bookId, {
       onReadError: (error) => { readError = error; },
       onBytesRead: (bytes) => { bytesRead += bytes; },
     });
-    return Promise.race([pdf.promise, paused]);
+    pdf = opened;
+    const document = await Promise.race([opened.promise, paused]);
+    return { fileId: opened.fileId, document, damage: new DamageCheck(document) };
   }
 
   try {
-    let document = await open();
-    const total = document.numPages;
-    await setPageCount(bookId, total);
+    let current = await open();
+    const { fileId } = current;
+    const total = current.document.numPages;
+    await setPageCount(bookId, fileId, total);
     const book = await getBook(bookId);
     if (!book) throw new StorageError('missing');
     onProgress(book.processedPages, total);
     for (let pageIndex = book.processedPages; pageIndex < total; pageIndex += 1) {
       if (signal.aborted) return;
-      if (bytesRead > reopenAfterBytes) document = await open();
-      const page = await Promise.race([readPage(document, pageIndex, signal), paused])
+      if (bytesRead > reopenAfterBytes) current = await open();
+      const page = await Promise.race([readPage(current.document, current.damage, pageIndex, signal), paused])
         .catch((): PageResult => ({ status: 'failed' }));
       // An unreadable store is not an unreadable page, and a cancelled page is not a result.
       if (readError) throw readError;
       if (signal.aborted) return;
-      await checkpointPage(bookId, pageIndex, page);
+      await checkpointPage(bookId, fileId, pageIndex, page);
       onProgress(pageIndex + 1, total);
     }
   } catch (cause) {
     if (signal.aborted) return;
+    const stored = await getBook(bookId).catch(() => undefined);
+    // A repair takes the old file away, which looks like a lost one from here.
+    if (pdf && stored && stored.fileId !== pdf.fileId) throw new StorageError('replaced', { cause });
     const error = readError ?? toStorageError(cause, 'unreadable-pdf');
     if (pdf) await recordProblem(bookId, pdf.fileId, error);
     throw error;

@@ -4,7 +4,7 @@ import { lowOcrConfidence } from '../document/model';
 import type { NormBox, PageWarning, SourcePage, TextRun } from '../document/model';
 import { recognizeEnglish } from '../english-ocr';
 import { toCanonicalBox, toCanonicalRuns, toRasterBox } from './canonical-words';
-import { findUnreadInk } from './find-ink';
+import { findUnreadInk, wordsThatExplainInk } from './find-ink';
 import { meanConfidence, mergeRuns } from './merge-runs';
 import type { DigitalLayer, DroppedRun } from './merge-runs';
 import { planOcr } from './plan-ocr';
@@ -98,7 +98,9 @@ function prepareRaster({ canvas, viewport }: Raster) {
 function findInk(
   { gray, noise }: { gray: GrayRaster; noise: number }, { viewport }: Raster, known: readonly TextRun[], images: readonly NormBox[],
 ): NormBox[] | undefined {
-  const words = known.filter(({ text }) => countReadable(text) > 0).map(({ bbox }) => toRasterBox(bbox, viewport));
+  const [left = 0, bottom = 0, right = 1, top = 1] = viewport.viewBox as number[];
+  const pageShape = (right - left) / (top - bottom);
+  const words = wordsThatExplainInk(known.filter(({ text }) => countReadable(text) > 0), pageShape).map(({ bbox }) => toRasterBox(bbox, viewport));
   const scans = images.map((image) => toRasterBox(image, viewport));
   return findUnreadInk(gray, { words, scans, dpi: viewport.scale * 72, noise })?.map((box) => toCanonicalBox(box, viewport));
 }

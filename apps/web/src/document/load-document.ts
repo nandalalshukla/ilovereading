@@ -28,7 +28,9 @@ export async function loadReflowDocument(
     try {
       const page = await abortable(pdf.getPage(index + 1), signal);
       const extracted = await extractSourcePage(page, signal);
-      if (await abortable(damage.isDamaged(extracted), signal)) extracted.warnings.push('page-damaged');
+      for (const warning of await abortable(damage.warningsFor(extracted), signal)) {
+        if (!extracted.warnings.includes(warning)) extracted.warnings.push(warning);
+      }
       pages.push(refine ? await refine(page, extracted, signal) : extracted);
       page.cleanup();
     } catch {

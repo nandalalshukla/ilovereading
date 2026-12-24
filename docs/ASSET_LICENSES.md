@@ -8,6 +8,11 @@ Checked on 2026-12-24 against the packages in `node_modules`, the production bui
 | --- | --- | --- | --- | --- |
 | Open English WordNet 2026+ (dictionary) | `2026-edition` | CC BY 4.0, plus the WordNet License for the Princeton data | [Project](https://github.com/globalwordnet/english-wordnet), [LICENSE.md](https://github.com/globalwordnet/english-wordnet/blob/2026-edition/LICENSE.md), [WNDB_License.txt](https://github.com/globalwordnet/english-wordnet/blob/2026-edition/WNDB_License.txt) | `dictionary/en/`, with both licence texts in `LICENSE.txt` |
 | pdfjs-dist | 6.5.438 | Apache-2.0 | [mozilla/pdf.js](https://github.com/mozilla/pdf.js) | Library and worker |
+| OpenJPEG, with Mozilla's wrapper | from pdfjs-dist 6.5.438 | BSD 2-Clause, both | `wasm/LICENSE_OPENJPEG` and `LICENSE_PDFJS_OPENJPEG` in the package | `openjpeg.wasm`, decodes JPEG 2000 |
+| PDFium decoders, with Mozilla's wrapper | from pdfjs-dist 6.5.438 | BSD 3-Clause, wrapper Apache-2.0 | `wasm/LICENSE_JBIG2` and `LICENSE_PDFJS_JBIG2` in the package | `jbig2.wasm`, decodes JBIG2 and fax pictures |
+| qcms, with Mozilla's wrapper | from pdfjs-dist 6.5.438 | MIT, both | `wasm/LICENSE_QCMS` and `LICENSE_PDFJS_QCMS` in the package | `qcms_bg.wasm`, applies colour profiles |
+| Adobe character maps | from pdfjs-dist 6.5.438 | BSD 3-Clause | `cmaps/LICENSE` in the package | 168 `.bcmap` files |
+| Foxit fonts | from pdfjs-dist 6.5.438 | BSD 3-Clause, from PDFium | `standard_fonts/LICENSE_FOXIT` in the package | `Foxit*.pfb`, replace standard fonts that a file does not contain |
 | tesseract.js | 7.0.0 | Apache-2.0 | [naptha/tesseract.js](https://github.com/naptha/tesseract.js) | Worker, notices in `licenses/ocr/` |
 | tesseract.js-core | 7.0.0 | Apache-2.0 | [naptha/tesseract.js-core](https://github.com/naptha/tesseract.js-core) | Scalar and SIMD LSTM cores, notices in `licenses/ocr/` |
 | @tesseract.js-data/eng, `4.0.0_best_int` | 1.0.0 | Package metadata says MIT, no licence file in the package. The upstream model is Apache-2.0 | [naptha/tessdata](https://github.com/naptha/tessdata), [tessdata_best LICENSE](https://github.com/tesseract-ocr/tessdata_best/blob/main/LICENSE) | English model |
@@ -16,7 +21,7 @@ Checked on 2026-12-24 against the packages in `node_modules`, the production bui
 | hash-wasm | 4.13.0 | MIT | [Daninet/hash-wasm](https://github.com/Daninet/hash-wasm) | Storage import worker |
 | DejaVu Sans, as a picture in the scan fixtures | 2.37 | Bitstream Vera licence, DejaVu changes public domain | [dejavu-fonts](https://dejavu-fonts.github.io/), [text](../fixtures/DEJAVU-LICENSE.txt) | Rendered text inside sample PDFs. No font file |
 
-The build writes the licence texts of react, react-dom, scheduler, hash-wasm and pdfjs-dist to `licenses/THIRD-PARTY.txt`. Every view links to it as "Open-source licences" and to the OCR notice as "Text recognition licences". Both are saved for offline use. The list of packages in `apps/web/build/offline-bundle.ts` is kept by hand, so add a package there when the app starts to bundle it.
+The build writes the licence texts of react, react-dom, scheduler, hash-wasm, pdfjs-dist and the five PDF.js parts above to `licenses/THIRD-PARTY.txt`. Every view links to it as "Open-source licences" and to the OCR notice as "Text recognition licences". Both are saved for offline use. The list of packages in `apps/web/build/offline-bundle.ts` is kept by hand, so add a package there when the app starts to bundle it.
 
 `page-flip` 2.0.7 (MIT) was tried for the page turn, rejected and removed, see [ADR 0007](adr/0007-pagination-and-page-turn.md). It is not a dependency and not in the build.
 
@@ -42,7 +47,7 @@ The published files were not rebuilt from source, so nobody has shown that they 
 ### Gaps to close before a public release
 
 1. **Two parts of the OCR core are unverified.** See the table above. A rebuild from source would settle them.
-2. **PDF.js optional files are not shipped yet.** Adding them brings new licences, all present in the package: `cmaps` (Adobe, BSD style), `iccs` (CC0), `wasm` (OpenJPEG BSD-2-Clause, PDFium JBIG2 BSD style, qcms and QuickJS MIT style, Mozilla wrappers) and `standard_fonts` (Foxit under the PDFium BSD style licence, Liberation Sans under **GPL v2 with a font exception**). The owner should decide on Liberation before those four files ship. The Foxit files are separate.
+2. **Liberation Sans is not shipped.** PDF.js includes these four files under **GPL v2 with a font exception**. Without them a file that names Helvetica or Arial but does not contain it is drawn in a system font, so its picture can look slightly different. The text is not affected. The owner should decide whether to ship them. The QuickJS interpreter and the `iccs` profiles are not shipped either, because the reader does not ask for them.
 3. **The English model has two licence statements.** Treat it as Apache-2.0, as the notice already does, and ask upstream to add a licence file.
 
 ## Dictionary: which dataset and why

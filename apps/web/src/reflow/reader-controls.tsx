@@ -91,6 +91,8 @@ export function Panel({ title, children, onClose }: { title: string; children: R
 
   useEffect(() => {
     if (!end.current) return;
+    // The reader can be higher than a very short window.
+    panel.current?.scrollIntoView({ block: 'nearest' });
     const observer = new IntersectionObserver(([entry]) => setHasMore(entry?.isIntersecting === false), { root: panel.current });
     observer.observe(end.current);
     return () => observer.disconnect();

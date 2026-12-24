@@ -6,6 +6,10 @@ const maxRegions = 400;
 const clusterGap = 14;
 const cellSize = 6;
 const maxCellsPerSide = 256;
+const maxParts = 20;
+const barGap = 40;
+/** A smaller ornament on a frame says nothing. */
+const smallestPart = 12;
 
 const areaOf = (box: Box) => (box[2] - box[0]) * (box[3] - box[1]);
 
@@ -114,24 +118,54 @@ function hidesText(box: Box, images: readonly Shape[], glyphs: readonly Glyph[])
   return hidden > seen;
 }
 
+const contains = (outer: Box, box: Box) => box[0] >= outer[0] - 1 && box[1] >= outer[1] - 1 && box[2] <= outer[2] + 1 && box[3] <= outer[3] + 1;
+
+/**
+ * Drawings on frames, tints and rules, such as a chart in a box beside a note. The text beside
+ * them would otherwise make the whole box look like nothing but a background for text.
+ */
+function findParts(outer: Box, shapes: readonly Shape[], glyphs: readonly Glyph[], crop: Box): Box[] {
+  const own = shapes.filter(({ box }) => contains(outer, box));
+  const holdsText = (box: Box) => glyphs.filter(({ from: [x, y], text, visible }) =>
+    visible && /\p{L}/u.test(text) && x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3]).length > 1;
+  const isBand = (box: Box) => box[2] - box[0] >= (outer[2] - outer[0]) * 0.9 || box[3] - box[1] >= (outer[3] - outer[1]) * 0.9;
+  const isLine = (box: Box) => isRule(box) || Math.min(box[2] - box[0], box[3] - box[1]) <= 1.5;
+  const drawn = own.filter(({ box, simple }) => !isLine(box) && !(simple && (isBand(box) || holdsText(box))));
+  const boxes = drawn.map(({ box }) => box);
+  const near = cluster(boxes, crop, clusterGap);
+  // The bars of a chart stand apart but belong together, unless there is text between them.
+  const wide = cluster(boxes, crop, barGap);
+  const parts = wide.flatMap((box) => holdsText(box) ? near.filter((part) => contains(box, part)) : [box])
+    .filter((box) => Math.min(box[2] - box[0], box[3] - box[1]) >= smallestPart).slice(0, maxParts);
+  // The axes of a chart end where its bars do.
+  return parts.map((part) => own.reduce((box, { box: line }) => isLine(line) && gapBetween(part, line) <= 3 &&
+    Math.max(line[2] - line[0], line[3] - line[1]) <= Math.max(part[2] - part[0], part[3] - part[1]) * 1.5 ? union(box, line) : box, part));
+}
+
 /** Groups what was painted into pictures and drawings. */
 export function extractGraphics(
   { images, vectors, glyphs }: { images: readonly Shape[]; vectors: readonly Shape[]; glyphs: readonly Glyph[] },
   crop: Box,
   toCanonical: (box: Box) => NormBox,
 ): { regions: GraphicRegion[]; complete: boolean } {
-  const isBackdrop = ({ box }: Shape) => areaOf(box) >= areaOf(crop) * 0.95;
+  const isBackdrop = ({ box, simple }: Shape) => simple === true && areaOf(box) >= areaOf(crop) * 0.95;
   // Specks cannot carry content.
   const drawn = vectors.filter((shape) =>
     !isBackdrop(shape) && Math.max(shape.box[2] - shape.box[0], shape.box[3] - shape.box[1]) >= 1);
-  const pictures = images.filter(({ box }) => box[2] - box[0] >= 2 && box[3] - box[1] >= 2);
+  const sized = images.filter(({ box }) => box[2] - box[0] >= 2 && box[3] - box[1] >= 2);
+  const pictures = sized.filter(({ missing }) => !missing);
 
   const regions: GraphicRegion[] = [
     // Scanners often slice one picture into touching strips.
     ...cluster(pictures.map(({ box }) => box), crop, 1.5).map((box) => ({
       kind: 'image' as const, bbox: toCanonical(box), ...(hidesText(box, pictures, glyphs) ? { hiddenText: true as const } : {}),
     })),
-    ...cluster(drawn.map(({ box }) => box), crop, clusterGap).map((box) => ({ kind: 'vector' as const, bbox: toCanonical(box) })),
+    ...cluster(sized.filter(({ missing }) => missing).map(({ box }) => box), crop, 1.5)
+      .map((box) => ({ kind: 'image' as const, bbox: toCanonical(box), missing: true as const })),
+    ...cluster(drawn.map(({ box }) => box), crop, clusterGap).map((box) => {
+      const parts = areaOf(box) >= areaOf(crop) * 0.01 ? findParts(box, drawn, glyphs, crop) : [];
+      return { kind: 'vector' as const, bbox: toCanonical(box), ...(parts.length > 0 ? { parts: parts.map(toCanonical) } : {}) };
+    }),
   ];
   // Coloured paper is reported, but it must not touch the drawings on top of it.
   if (vectors.some(isBackdrop)) regions.push({ kind: 'vector', bbox: [0, 0, 1, 1] });

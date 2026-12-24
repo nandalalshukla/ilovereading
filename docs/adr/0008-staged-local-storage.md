@@ -8,7 +8,11 @@ An import streams 4 MiB pieces into a staged file while hashing the source, then
 
 A PDF that is already stored is not trusted by its fingerprint alone, because the file behind the record may have changed since. The import hashes the stored copy and replaces it when it differs. The new copy is published in the file store before that check, and the transaction that looks up the fingerprint also decides which file stays. A delete in another tab can therefore not leave a record without a file. Tests force a delete after each step of the check.
 
-Counting pages runs after the import and outside its queue, with its own PDF.js worker. A file that only starts like a PDF can keep that worker busy for minutes, so stopping terminates it, and it stops by itself after 30 seconds.
+Replacing a damaged copy also deletes the text that was extracted from it, in the same transaction, because damage may have changed it. The panel says so and offers to extract again. An extraction that is still running on the old file stops at its next page instead of saving into the new record.
+
+Counting pages runs after the import and outside its queue, with its own PDF.js worker. A file that only starts like a PDF can keep that worker busy for minutes, so stopping terminates it, and it stops by itself after 30 seconds. The reader and the inspector open files the same way, so a file that is cancelled or replaced takes its worker with it.
+
+Extraction runs the same damage check as the reader on every page. PDF.js reports nothing about a page that it could only read in part, so without the check the panel would claim text for all pages. The check adds about 4 ms a page.
 
 A Web Lock marks each live import and each text extraction, and the browser releases it when a tab dies. Duplicate detection does not depend on locks, because the fingerprint lookup and the book write share one transaction. Without Web Locks, recovery treats an import as abandoned after two minutes without a journal update, and a second extraction stops at its first checkpoint.
 

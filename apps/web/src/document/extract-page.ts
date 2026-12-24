@@ -1,12 +1,12 @@
 import { AnnotationMode, OPS } from 'pdfjs-dist';
 import type { PDFPageProxy } from 'pdfjs-dist';
 import { abortable } from './abortable.ts';
-import { hasVisibleAnnotations } from './annotations.ts';
+import { readAnnotations } from './annotations.ts';
 import { extractGraphics } from './extract-graphics.ts';
 import { LineMarks } from './line-marks.ts';
 import type { GraphicRegion, NormBox, PageWarning, SourcePage, TextRun } from './model.ts';
 import { readOperators } from './read-operators.ts';
-import type { Painted } from './read-operators.ts';
+import type { Painted, Shape } from './read-operators.ts';
 
 export const maxTextRuns = 20_000;
 export const maxTextUnits = 400_000;
@@ -40,6 +40,28 @@ async function waitForFonts(page: PDFPageProxy, fnArray: readonly number[], args
   clearTimeout(timer);
 }
 
+const pictureTimeout = 30_000;
+
+/** PDF.js publishes nothing for a picture that it left out or could not decode. */
+async function findMissingPictures(page: PDFPageProxy, shapes: readonly Shape[]) {
+  const named = shapes.filter(({ picture }) => picture !== undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), pictureTimeout); });
+  const missing = new Set<Shape>();
+  let complete = true;
+  for (const shape of named) {
+    const store = shape.picture!.startsWith('g_') ? page.commonObjs : page.objs;
+    const picture = await Promise.race([late, new Promise<unknown>((resolve) => { store.get(shape.picture!, resolve, () => resolve(null)); })]);
+    if (picture === 'late') {
+      complete = false;
+      break;
+    }
+    if (picture === null || picture === undefined) missing.add(shape);
+  }
+  clearTimeout(timer);
+  return { missing, complete };
+}
+
 function readFont(page: PDFPageProxy, id: string): FontTraits {
   const font: unknown = page.commonObjs.has(id) ? page.commonObjs.get(id) : undefined;
   if (typeof font !== 'object' || font === null) return { name: undefined, bold: false, italic: false };
@@ -51,6 +73,14 @@ function readFont(page: PDFPageProxy, id: string): FontTraits {
     italic: italic === true || /ital|obliq|slanted|^CMTI|^CMSL/i.test(fontName ?? ''),
   };
 }
+
+/** Characters of ZapfDingbats that have a place outside the Unicode block made from that font. */
+const elsewhere: Record<string, string> = { '%': '☎', '*': '☛', '+': '☞', H: '★', l: '●', n: '■', s: '▲', t: '▼', u: '◆', w: '◗' };
+
+/** PDF.js returns the codes of ZapfDingbats, so a tick would read as a 4. */
+export const nameDingbats = (text: string) => text.replace(/[!-~]/g, (code) =>
+  elsewhere[code] ?? String.fromCodePoint(0x2700 + code.charCodeAt(0) - 0x20));
+const isDingbats = ({ name }: FontTraits) => /^(?:ITC)?\s*Zapf\s*Dingbats/i.test(name ?? '');
 
 /** Splits text at spaces, keeping each trailing space with its word. */
 function splitWords(text: string) {
@@ -75,10 +105,10 @@ export function looksGarbled(text: string) {
 const isBackdrop = (kind: GraphicRegion['kind'], area: number) => kind === 'vector' && area >= 0.95;
 
 function covered(regions: readonly GraphicRegion[], width: number, height: number) {
-  return regions.reduce((total, { kind, bbox }) => {
+  return regions.reduce((total, { kind, bbox, missing }) => {
     const isRule = Math.min((bbox[2] - bbox[0]) * width, (bbox[3] - bbox[1]) * height) <= 4;
     const area = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]);
-    return isRule || isBackdrop(kind, area) ? total : total + area;
+    return missing || isRule || isBackdrop(kind, area) ? total : total + area;
   }, 0);
 }
 
@@ -166,7 +196,7 @@ async function readRuns(page: PDFPageProxy, crop: Box, fixedWidthFonts: Readonly
           }
           units += text.length;
           runs.push({
-            text,
+            text: isDingbats(font) ? nameDingbats(text) : text,
             bbox: canonicalBox(box, crop),
             origin: 'digital',
             fontSize: size / height,
@@ -215,12 +245,18 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
 
   // Drawing first: reading the operators is what makes PDF.js publish font names.
   let painted: Painted | undefined;
+  let isEmpty = false;
   try {
     const operators = await abortable(
       page.getOperatorList({ annotationMode: AnnotationMode.DISABLE }), signal,
     );
     await abortable(waitForFonts(page, operators.fnArray, operators.argsArray), signal);
+    isEmpty = operators.fnArray.length === 0;
     painted = readOperators(operators, crop);
+    const { missing, complete } = await abortable(findMissingPictures(page, painted.images), signal);
+    for (const shape of missing) shape.missing = true;
+    if (missing.size > 0) warnings.push('graphics-omitted');
+    if (!complete) painted.complete = false;
   } catch {
     signal.throwIfAborted();
     warnings.push('graphics-unreadable');
@@ -236,6 +272,8 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
     warnings.push('text-unreadable');
   }
 
+  // After an error in a page, PDF.js can give up all of its drawing and still return its text.
+  if (isEmpty && runs.length > 0) warnings.push('graphics-unreadable');
   let graphics: GraphicRegion[] = [];
   if (painted) {
     const { images, vectors, glyphs } = painted;
@@ -251,13 +289,14 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
   }
   if (looksGarbled(runs.map((run) => run.text).join(' '))) warnings.push('possible-garbled-text');
   if (needsOcr(runs, graphics, width, height)) warnings.push('ocr-required');
-  if (await hasVisibleAnnotations(page, crop, signal)) warnings.push('annotations-not-in-text');
+  const { visible, entries } = await readAnnotations(page, crop, (box) => canonicalBox(box, crop), signal);
+  if (visible) warnings.push('annotations-not-in-text');
 
   const unit = page.userUnit || 1;
   const rotation = ((page.rotate % 360) + 360) % 360;
   return {
     pageIndex: page.pageNumber - 1, width: width * unit, height: height * unit,
     ...(rotation === 90 || rotation === 180 || rotation === 270 ? { rotation } : {}),
-    runs, graphics, warnings,
+    runs, graphics, ...(entries.length > 0 ? { entries } : {}), warnings,
   };
 }

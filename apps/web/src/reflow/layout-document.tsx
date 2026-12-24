@@ -2,12 +2,13 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { isTextBlock } from '../document/model';
 import type { ReflowDocument } from '../document/model';
-import { PageContent, PageSizeContext } from './page-content';
+import { FactsContext } from './book-context';
+import type { BookFacts } from './book-facts';
+import { PageContent } from './page-content';
 import { chapterStarts, createChunker, createPaginator, joinsNext, keepsWithNext } from './paginate';
 import type { BookPage, Fragment } from './paginate';
 import { typography } from './settings';
 import type { Geometry, ReaderSettings } from './settings';
-import type { SourcePageSize } from './source-geometry';
 import { evenLines, measureLines, offsetBelow } from './text-lines';
 
 export type BookLayout = {
@@ -27,13 +28,22 @@ const batchCharacters = 12_000;
 
 const nextTask = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
 
+/** A picture's link after its caption, and notices, stay on the same page as the end of the block. */
+function heightBelow(element: Element) {
+  let height = 0;
+  for (let next = element.nextElementSibling; next && !next.matches('ul, [data-block-index]'); next = next.nextElementSibling) {
+    height += next.getBoundingClientRect().height;
+  }
+  return height;
+}
+
 /** Measures real rendered blocks in a hidden column and cuts them into pages. */
-export async function layoutDocument({ document: book, host, geometry, settings, pageSizes, signal }: {
+export async function layoutDocument({ document: book, host, geometry, settings, facts, signal }: {
   document: ReflowDocument;
   host: HTMLElement;
   geometry: Geometry;
   settings: ReaderSettings;
-  pageSizes: ReadonlyMap<number, SourcePageSize>;
+  facts: BookFacts;
   signal: AbortSignal;
 }): Promise<BookLayout> {
   const started = performance.now();
@@ -71,9 +81,9 @@ export async function layoutDocument({ document: book, host, geometry, settings,
         next += 1;
       }
       flushSync(() => root.render(
-        <PageSizeContext value={pageSizes}>
+        <FactsContext value={facts}>
           <div key={next}><PageContent blocks={blocks} fragments={fragments} area={area} /></div>
-        </PageSizeContext>,
+        </FactsContext>,
       ));
       // A hidden reader has no sizes to measure. It is laid out when it is shown again.
       if (column.getClientRects().length === 0) throw new DOMException('The reader is hidden.', 'AbortError');
@@ -82,9 +92,7 @@ export async function layoutDocument({ document: book, host, geometry, settings,
         const { blockIndex, end } = fragments[index]!;
         const block = blocks[blockIndex]!;
         const textHeight = element.getBoundingClientRect().height;
-        // The link of a picture follows its caption and stays on the same page as the caption's end.
-        const action = block.type === 'caption' ? element.nextElementSibling : null;
-        const height = textHeight + (action?.matches('.reflow-region-action') ? action.getBoundingClientRect().height : 0);
+        const height = textHeight + heightBelow(element);
         let lines: number[] | undefined;
         const measuredLines = () => {
           if (lines) return lines;

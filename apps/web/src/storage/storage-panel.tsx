@@ -179,6 +179,16 @@ function RecoveryNotice({ recovery, onDismiss }: { recovery: Recovery; onDismiss
   );
 }
 
+/** Says "all" only when nothing is known to be missing. */
+function savedText({ failedPages, damagedPages = 0 }: StoredBook, done: number, total: number) {
+  const saved = Math.max(0, done - failedPages);
+  return [
+    `Text saved for ${saved === total && damagedPages === 0 ? 'all' : `${formatCount(saved)} of`} ${plural(total, 'page')}.`,
+    ...(failedPages > 0 ? [`${plural(failedPages, 'page')} could not be read.`] : []),
+    ...(damagedPages > 0 ? [`${plural(damagedPages, 'page')} ${damagedPages === 1 ? 'is' : 'are'} damaged, so text may be missing.`] : []),
+  ].join(' ');
+}
+
 function BookItem({ entry, activity, isOpen, onOpen, onDelete }: {
   entry: LibraryEntry;
   activity: Activity;
@@ -210,12 +220,7 @@ function BookItem({ entry, activity, isOpen, onOpen, onDelete }: {
         </div>
       )}
       {total !== null && (running || done > 0) && (
-        <p>
-          {finished
-            ? `Text saved for all ${plural(total, 'page')}.`
-            : `Text saved for ${formatCount(done)} of ${plural(total, 'page')}.`}
-          {book.failedPages > 0 && ` ${plural(book.failedPages, 'page')} could not be read.`}
-        </p>
+        <p>{savedText(book, done, total)}</p>
       )}
       <div className="controls" role="group" aria-labelledby={labelId}>
         {canOpen(entry) && <ActionButton key="open" disabled={isOpen} onClick={onOpen}>Open</ActionButton>}

@@ -1,9 +1,9 @@
-import type { NormBox, TextRun } from './model.ts';
+import type { InlineRegion, NormBox, RegionBlock, TextRun } from './model.ts';
 import {
   areaOf, centerInside, heightOf, median, middleOf, overlap, union, unionAll, widthOf,
 } from './geometry.ts';
 import type { Box } from './geometry.ts';
-import { endsSentence, isRightToLeft, joinLines, joinsWithoutSpace, listMarker } from './text.ts';
+import { isRightToLeft, joinLines, joinsWithoutSpace, mirrorBrackets } from './text.ts';
 
 /** One source run placed in the page's reading frame. */
 export type Piece = {
@@ -12,24 +12,31 @@ export type Piece = {
   box: Box;
   source: NormBox;
   size: number;
+  /** Position among the page's runs. Words of one line follow each other, also when they were recognized. */
+  order: number;
+  /** The same position when it is the order in which the file draws its text. Recognized text has none. */
+  drawn?: number;
   /** The same glyphs painted twice, usually fake bold. Counted but not repeated in the text. */
   duplicate?: boolean;
   /** A large initial set into the first lines of its paragraph. */
   dropCap?: boolean;
 };
 
-/** Neighbouring pieces on one line without a wide gap. */
-export type Segment = { pieces: Piece[]; box: Box; size: number };
-export type Row = { segments: Segment[]; box: Box; size: number; text: string; bold: boolean };
-
 export type RegionKind = 'figure' | 'table' | 'equation' | 'unknown';
 export type Region = {
   kind: RegionKind;
   box: Box;
   pieces: Piece[];
-  /** Stands between words of a line, such as an icon or a fraction. */
-  inline?: true;
+  /** Small enough to stand between the words of a line. */
+  inline?: InlineRegion['kind'];
+  /** Text of the picture when its pieces alone would not tell it. */
+  label?: string;
+  loss?: NonNullable<RegionBlock['loss']>;
 };
+
+/** Neighbouring pieces on one line without a wide gap, and the small pictures between them. */
+export type Segment = { pieces: Piece[]; box: Box; size: number; inline?: Region[] };
+export type Row = { segments: Segment[]; box: Box; size: number; text: string; bold: boolean };
 
 export type Element = { box: Box; segment: Segment } | { box: Box; region: Region };
 export type Leaf = {
@@ -39,6 +46,7 @@ export type Leaf = {
 };
 
 const wideGap = 1;
+const middleX = (box: Box) => (box[0] + box[2]) / 2;
 
 export function verticallyAligned(a: Box, b: Box) {
   return overlap(a[1], a[3], b[1], b[3]) >= Math.min(heightOf(a), heightOf(b)) * 0.5;
@@ -74,11 +82,71 @@ function sizeOf(pieces: readonly Piece[]) {
     : best.size;
 }
 
+/**
+ * Pieces that begin where at least three others begin a line of their own, as in a second
+ * column. They part the text even where the gutter is hardly wider than a space.
+ */
+function findColumnStarts(sorted: readonly Piece[]) {
+  const digital = sorted.filter(({ drawn, text }) => drawn !== undefined && text.trim());
+  const byDrawn = new Map(digital.map((piece) => [piece.drawn!, piece]));
+  const opensLine = (piece: Piece) => {
+    const before = byDrawn.get(piece.drawn! - 1);
+    return !before || !verticallyAligned(before.box, piece.box);
+  };
+  const standsApart = (piece: Piece) => {
+    const before = byDrawn.get(piece.drawn! - 1);
+    return !before || !verticallyAligned(before.box, piece.box) || piece.box[0] - before.box[2] > piece.size * wideGap;
+  };
+  /** With the narrowest gap that parts them from what stands before, in units of their size. */
+  const starts = new Map<Piece, number>();
+  for (let from = 0; from < digital.length;) {
+    let to = from + 1;
+    while (digital[to] && digital[to]!.box[0] - digital[from]!.box[0] < 0.5) to += 1;
+    const group = digital.slice(from, to);
+    const openers = group.filter(opensLine);
+    const isColumn = group.length >= 5 && group.filter(standsApart).length >= group.length * 0.8;
+    if (isColumn) for (const piece of group) starts.set(piece, 0.6);
+    if (openers.length >= 3) for (const piece of openers) starts.set(piece, 0.2);
+    from = to;
+  }
+  return starts;
+}
+
+/**
+ * Words of a justified line can stand further apart than columns. The file draws them one after
+ * the other with equal gaps between words of unequal width, which the cells of a table never have.
+ */
+function findStretchedWords(pieces: readonly Piece[]) {
+  const words = pieces.filter(({ text }) => text.trim()).sort((a, b) => a.order - b.order);
+  const gapBefore = (index: number) => {
+    const [before, piece] = [words[index - 1], words[index]];
+    if (!before || !piece || !verticallyAligned(before.box, piece.box) || Math.abs(before.size - piece.size) > piece.size * 0.1) return null;
+    const gap = piece.box[0] - before.box[2];
+    return gap > 0 && gap < piece.size * 3 ? gap : null;
+  };
+  const stretched = new Set<Piece>();
+  for (let from = 1; from < words.length;) {
+    const gap = gapBefore(from);
+    // Boxes around recognized words are a pixel or two off.
+    const tolerance = words[from]!.size * (words[from]!.drawn === undefined ? 0.15 : 0.03);
+    let to = from + 1;
+    if (gap !== null) for (let next = gapBefore(to); next !== null && Math.abs(next - gap) < tolerance; next = gapBefore(to)) to += 1;
+    const line = words.slice(from - 1, to);
+    const widths = line.map(({ box }) => widthOf(box));
+    if (to - from >= 2 && gap! + tolerance > words[from]!.size * wideGap && line.filter(({ text }) => /\p{L}/u.test(text)).length >= line.length * 0.6 &&
+      Math.max(...widths) > Math.min(...widths) * 1.3) for (const piece of line.slice(1)) stretched.add(piece);
+    from = to;
+  }
+  return stretched;
+}
+
 export function toSegments(pieces: readonly Piece[]): Segment[] {
   const bucketSize = 12;
   const buckets = new Map<number, Segment[]>();
   const segments: Segment[] = [];
   const sorted = [...pieces].sort((a, b) => a.box[0] - b.box[0] || a.box[1] - b.box[1]);
+  const columnStarts = findColumnStarts(sorted);
+  const stretched = findStretchedWords(sorted);
   for (const piece of sorted) {
     let best: Segment | undefined;
     let bestGap = Infinity;
@@ -97,7 +165,7 @@ export function toSegments(pieces: readonly Piece[]): Segment[] {
           continue;
         }
         const gap = piece.box[0] - last.box[2];
-        if (gap < -small * 0.5 || gap > small * wideGap || Math.abs(gap) >= bestGap) continue;
+        if (gap < -small * 0.5 || gap > small * (stretched.has(piece) ? 3 : wideGap) || gap > small * (columnStarts.get(piece) ?? Infinity) || Math.abs(gap) >= bestGap) continue;
         best = segment;
         bestGap = Math.abs(gap);
       }
@@ -133,7 +201,14 @@ export function toRows(segments: readonly Segment[]): Row[] {
       group.reverse();
       for (const segment of group) segment.pieces.sort((a, b) => b.box[0] - a.box[0]);
       // Files often store such lines from left to right, so a space sits on the wrong side of its word.
-      for (const piece of group.flatMap(({ pieces }) => pieces)) if (piece.run.origin === 'digital') piece.text = piece.text.trim();
+      const line = group.flatMap(({ pieces }) => pieces);
+      for (const piece of line) if (piece.run.origin === 'digital') piece.text = piece.text.trim();
+      for (const [index, piece] of line.entries()) {
+        const [before, after] = [line[index - 1], line[index + 1]];
+        if (piece.run.origin !== 'digital' || /[A-Za-z]/.test(piece.text)) continue;
+        piece.text = mirrorBrackets(piece.text, before && !needsSpace(before, piece) ? before.text.slice(-1) : '',
+          after && !needsSpace(piece, after) ? after.text.charAt(0) : '');
+      }
     }
     const pieces = group.flatMap((segment) => segment.pieces);
     const letters = pieces.reduce((total, { text }) => total + text.trim().length, 0);
@@ -150,219 +225,17 @@ export function toRows(segments: readonly Segment[]): Row[] {
 
 export const isRegion = (element: Element): element is { box: Box; region: Region } => 'region' in element;
 export const segmentText = (segment: Segment) => piecesText(segment.pieces);
-
-type Band = { elements: Element[]; spanning: boolean; rows: PairedRows | null };
-type Gutter = { x: number; facing: number; bands: Band[] };
-
-/** How many text lines an element stands for when judging whether two columns face each other. */
-function weightOf(element: Element, lineHeight: number) {
-  return isRegion(element) && !element.region.inline ? Math.min(10, Math.max(1, Math.round(heightOf(element.box) / lineHeight))) : 1;
+/** Everything a segment holds, for when it becomes part of a picture. */
+export const piecesOf = ({ pieces, inline = [] }: Segment) => [...pieces, ...inline.flatMap((region) => region.pieces)];
+/** A tick box or another mark in front of its text. */
+export function startsWithMark(segment: Segment) {
+  const { pieces, inline = [] } = segment;
+  const isRtl = isRightToLeft(segmentText(segment));
+  return inline.some(({ inline: kind, box }) => kind === 'mark' &&
+    pieces.every((piece) => isRtl ? middleX(box) > middleX(piece.box) : middleX(box) < middleX(piece.box)));
 }
-
-type Line = { box: Box; size: number; text: string; cells: number };
-
-function linesOf(elements: readonly Element[]): Line[] {
-  return toRows(elements.flatMap((element) => isRegion(element) ? [] : [element.segment]))
-    .map(({ box, size, text, segments }) => ({ box, size, text, cells: segments.length }));
-}
-
-const pitchesOf = (lines: readonly Line[]) => lines.slice(1).map((line, index) => middleOf(line.box) - middleOf(lines[index]!.box));
-
-const usualPitch = (lines: readonly Line[]) => {
-  const pitches = pitchesOf(lines).sort((a, b) => a - b);
-  return pitches[Math.floor(pitches.length * 0.2)] ?? Infinity;
-};
-
-/** First lines of the blocks that extra space sets apart. */
-function blockStarts(lines: readonly Line[], usual: number) {
-  const pitches = pitchesOf(lines);
-  return lines.filter((_, index) => index === 0 || pitches[index - 1]! > usual * 1.3);
-}
-
-/** Short names, keys or labels, each on a line of its own instead of running on. */
-function isLabelColumn(lines: readonly Line[], texts: readonly Line[]) {
-  // Labels in small letters look like the middle of a sentence unless their texts are longer.
-  const inner = texts.length >= lines.length * 1.5 ? 0 : lines.filter(({ text }) => /^\p{Ll}/u.test(text)).length;
-  const markers = lines.filter(({ text }) => listMarker.test(text) || !/\p{L}{2}/u.test(text)).length;
-  return inner <= lines.length * 0.25 && markers <= lines.length * 0.25 &&
-    lines.reduce((total, { text }) => total + text.length, 0) / lines.length <= 40;
-}
-
-type PairedRows = { tops: number[]; short: boolean };
-
-/** Whether a line begins an entry instead of going on with the one above it. */
-function opensEntry(lines: readonly Line[], index: number, edge: number, usual: number) {
-  const line = lines[index]!;
-  const before = lines[index - 1];
-  if (!before || middleOf(line.box) - middleOf(before.box) > usual * 1.3) return true;
-  const firstWord = line.text.split(' ', 1)[0]!.length / line.text.length * widthOf(line.box);
-  return before.box[2] + firstWord + before.size * 0.8 < edge || (endsSentence(before.text) && !/^\p{Ll}/u.test(line.text));
-}
-
-/** The first lines of cells that extra space sets apart, or none when they may as well be paragraphs. */
-function cellStarts(lines: readonly Line[], usual: number, lineHeight: number) {
-  const starts = blockStarts(lines, usual);
-  const gaps = starts.slice(1).map((line) => line.box[1] - lines[lines.indexOf(line) - 1]!.box[3]);
-  // Rows leave uneven space below the shorter cell. Paragraphs in columns are spaced evenly.
-  const uneven = Math.max(...gaps) - Math.min(...gaps) > lineHeight * 0.6;
-  // A column that starts in the middle of a sentence goes on from the one before it.
-  const continues = starts.some(({ text }) => /^\p{Ll}/u.test(text));
-  return uneven || (starts.length >= 4 && !continues) ? starts : [];
-}
-
-/**
- * Rows that must be read across, such as a term with its definition or two languages side
- * by side. Facing columns of prose also share lines, so the entries have to start together.
- */
-function pairRows(left: readonly Element[], right: readonly Element[], lineHeight: number): PairedRows | null {
-  const sides = [linesOf(left), linesOf(right)] as const;
-  if (sides.some((lines) => lines.length < 3)) return null;
-  // One side may have a single line in every row, so its own spacing says nothing.
-  const usual = Math.min(...sides.map(usualPitch));
-  const keySets = ([[sides[0], sides[1]], [sides[1], sides[0]]] as const).flatMap(([lines, texts]) => [
-    { lines, texts, starts: isLabelColumn(lines, texts) ? lines : [] },
-    { lines, texts, starts: cellStarts(lines, usual, lineHeight) },
-  ]);
-  for (const { lines, texts, starts } of keySets) {
-    const edge = Math.max(...texts.map(({ box }) => box[2]));
-    const pairs = starts.flatMap((key) => {
-      const index = texts.findIndex((text) => Math.abs(middleOf(key.box) - middleOf(text.box)) < lineHeight * 0.35);
-      return index < 0 ? [] : [{ top: Math.min(key.box[1], texts[index]!.box[1]), opens: opensEntry(texts, index, edge, usual) }];
-    });
-    if (pairs.length < 3 || pairs.length < starts.length * 0.8) continue;
-    if (pairs.filter(({ opens }) => opens).length < pairs.length * 0.8) continue;
-    const average = texts.reduce((total, { text }) => total + text.length, 0) / texts.length;
-    return {
-      tops: pairs.map(({ top }) => top),
-      short: starts.length === lines.length && average <= 40 && pairs.length >= texts.length * 0.8,
-    };
-  }
-  return null;
-}
-
-function splitAt(elements: readonly Element[], x: number, lineHeight: number): Gutter | null {
-  const crosses = ({ box }: Element) => box[0] < x - 1 && box[2] > x + 1;
-  const isLeft = ({ box }: Element) => box[2] <= x + 1;
-  const sorted = [...elements].sort((a, b) => a.box[1] - b.box[1]);
-
-  // Alternating runs of spanning content and side-by-side content, top to bottom.
-  const groups: Element[][] = [[]];
-  let spanning: Element | undefined;
-  for (const element of sorted) {
-    if (crosses(element)) {
-      if (!spanning) groups.push([]);
-      groups.at(-1)!.push(element);
-      spanning = element;
-      continue;
-    }
-    // The short last line of a spanning paragraph does not reach the gutter.
-    const continues = spanning && !isRegion(element) && !isRegion(spanning) &&
-      Math.abs(element.segment.size - spanning.segment.size) < 0.6 &&
-      element.box[1] - spanning.box[1] < lineHeight * 1.5 &&
-      element.box[0] >= spanning.box[0] - element.segment.size &&
-      !sorted.some((other) => other !== element && !crosses(other) &&
-        isLeft(other) !== isLeft(element) && verticallyAligned(other.box, element.box));
-    if (continues) {
-      groups.at(-1)!.push(element);
-      spanning = element;
-      continue;
-    }
-    if (spanning) groups.push([]);
-    spanning = undefined;
-    groups.at(-1)!.push(element);
-  }
-
-  let facing = 0;
-  let leftEdge = -Infinity;
-  let rightEdge = Infinity;
-  const texts: [string[], string[]] = [[], []];
-  const bands: Band[] = [];
-  for (const group of groups) {
-    if (group.length === 0) continue;
-    const band: Band = { elements: group, spanning: group.some(crosses), rows: null };
-    bands.push(band);
-    if (band.spanning) continue;
-    const sides: [Element[], Element[]] = [group.filter(isLeft), group.filter((element) => !isLeft(element))];
-    if (sides.some((side) => side.length === 0)) continue;
-    const [left, right] = sides.map((side) => unionAll(side.map(({ box }) => box))) as [Box, Box];
-    if (overlap(left[1], left[3], right[1], right[3]) <= 0) continue;
-    band.rows = pairRows(...sides, lineHeight);
-    // Short cells on both sides are a table, which is recognized row by row.
-    if (band.rows?.short) return null;
-    const [leftWeight, rightWeight] = sides.map((side) =>
-      side.reduce((total, element) => total + weightOf(element, lineHeight), 0)) as [number, number];
-    facing += Math.min(leftWeight, rightWeight);
-    leftEdge = Math.max(leftEdge, left[2]);
-    rightEdge = Math.min(rightEdge, right[0]);
-    for (const [index, side] of sides.entries()) {
-      for (const element of side) if (!isRegion(element)) texts[index]!.push(segmentText(element.segment));
-    }
-  }
-  // Prose columns, not table cells, list numbers or contents-page numbers.
-  const isColumn = (lines: string[]) => lines.length >= 2 && lines.join('').length / lines.length >= 10;
-  const paired = bands.some(({ rows }) => rows);
-  if (facing < 3 || rightEdge - leftEdge < lineHeight * 0.45 || !(paired || texts.every(isColumn))) return null;
-  return { x, facing, bands };
-}
-
-function findGutter(elements: readonly Element[]): Gutter | null {
-  const segments = elements.flatMap((element) => isRegion(element) ? [] : [element.segment]);
-  if (segments.length < 4) return null;
-  const lineHeight = median(segments.map((segment) => segment.size)) * 1.2;
-  const starts = new Map<number, { left: number; count: number }>();
-  for (const { box } of segments) {
-    const key = Math.round(box[0] / 2);
-    const known = starts.get(key);
-    starts.set(key, { left: Math.min(box[0], known?.left ?? Infinity), count: (known?.count ?? 0) + 1 });
-  }
-  const candidates = [...starts].sort(([a, { count: first }], [b, { count: second }]) => second - first || a - b).slice(0, 24);
-  let best: Gutter | null = null;
-  for (const [, { left }] of candidates) {
-    const gutter = splitAt(elements, left - 1.5, lineHeight);
-    if (gutter && (!best || gutter.facing > best.facing)) best = gutter;
-  }
-  return best;
-}
-
-/** Cells of paired rows in reading order. A row of three or more cells is kept as a picture. */
-function readAcross(left: readonly Element[], right: readonly Element[], tops: readonly number[]): Leaf[] {
-  const elements = [...left, ...right];
-  const hasInnerCells = [left, right].some((side) => linesOf(side).filter(({ cells }) => cells > 1).length >= 3);
-  if (hasInnerCells) {
-    const box = unionAll(elements.map((element) => element.box));
-    const pieces = elements.flatMap((element) => isRegion(element) ? element.region.pieces : element.segment.pieces);
-    return [{ elements: [{ box, region: { kind: 'table', box, pieces } }] }];
-  }
-  const rowOf = ({ box }: Element) => Math.max(0, tops.filter((top) => top <= middleOf(box)).length - 1);
-  const isRtl = isRightToLeft(elements.map((element) => isRegion(element) ? '' : segmentText(element.segment)).join(' '));
-  return tops.flatMap((_, row) => (isRtl ? [right, left] : [left, right]).flatMap((side): Leaf[] => {
-    const own = side.filter((element) => rowOf(element) === row);
-    return own.length > 0 ? [{ elements: own, cell: true }] : [];
-  }));
-}
-
-/** Column regions in reading order, or null when the page alternates too often to trust. */
-export function orderElements(elements: Element[], depth = 0): Leaf[] | null {
-  const gutter = depth < 6 ? findGutter(elements) : null;
-  if (!gutter) return elements.length > 0 ? [{ elements }] : [];
-  const { x, bands } = gutter;
-  if (bands.filter(({ spanning, rows }) => !spanning && !rows).length > 5) return null;
-  const leaves: Leaf[] = [];
-  for (const { elements: band, spanning, rows } of bands) {
-    const [left, right] = [band.filter(({ box }) => box[2] <= x + 1), band.filter(({ box }) => box[2] > x + 1)];
-    if (rows) {
-      leaves.push(...readAcross(left, right, rows.tops));
-      continue;
-    }
-    for (const part of spanning ? [band] : [left, right]) {
-      if (part.length === 0) continue;
-      const inner = part.length < elements.length ? orderElements(part, depth + 1) : [{ elements: part }];
-      if (!inner) return null;
-      leaves.push(...inner);
-    }
-  }
-  return leaves;
-}
+/** A row of answers, each with its own box to tick, is a line of text and not a row of a table. */
+export const isOptions = ({ segments }: Row) => segments.length > 1 && segments.slice(1).every(startsWithMark);
 
 /** Rows whose cells line up, and that hold short cells instead of sentences. */
 export function isTabular(rows: readonly Row[]) {

@@ -8,13 +8,13 @@
 
 ## Interfaces
 
-- `openStoredPdf(id, { onReadError?, onBytesRead? })` in `open-stored-pdf.ts` returns `Promise<StoredPdf>`, an object with `promise` (the document) and `close()`. It is asynchronous because PDF.js needs the file size before it starts, and the size lives in storage. Each opened file has its own PDF.js worker, and `close()` terminates that worker after one second if PDF.js has not finished cleaning up. PDF.js cannot interrupt a worker that is searching a damaged file. A unit test compares its security options with `openPdf`.
+- `openStoredPdf(id, { onReadError?, onBytesRead? })` in `open-stored-pdf.ts` returns `Promise<StoredPdf>`, an object with `promise` (the document) and `close()`. It is asynchronous because PDF.js needs the file size before it starts, and the size lives in storage. Each opened file has its own PDF.js worker, and `close()` terminates that worker after one second if PDF.js has not finished cleaning up. PDF.js cannot interrupt a worker that is searching a damaged file. A unit test compares its security options with `openPdf`. The worker handling is in `owned-pdf.ts`, which the reader and the inspector use too.
 - `onReadError` fires when the file stops being readable while open. Close it then. PDF.js would leave later requests for the same bytes waiting.
 - `FileStore` in `file-store.ts` is the port: `stage`, `commit`, `read`, `stat`, `remove`, `list`. `stores.ts` maps each kind to its adapter.
-- `journal.ts` owns the `reader-library` database: `imports` (staged, verified), `books` (committed) and `pages` (one text result per page). `checkpointPage` saves a page and moves the resume point in one transaction. `problem` on a book remembers why PDF.js could not open it, so its row explains it after a reload too.
-- `importPdf` and `checkStoredBook` in `storage-jobs.ts` run in a worker. `processBook` in `process-pages.ts` extracts text with `extractText` from `pdf-source.ts`.
+- `journal.ts` owns the `reader-library` database: `imports` (staged, verified), `books` (committed) and `pages` (one text result per page). `checkpointPage(bookId, fileId, pageIndex, page)` saves a page and moves the resume point in one transaction. It refuses with `replaced` when a repair has changed the file. `damagedPages` counts pages whose text may be incomplete. `problem` on a book remembers why PDF.js could not open it, so its row explains it after a reload too.
+- `importPdf` and `checkStoredBook` in `storage-jobs.ts` run in a worker. `processBook` in `process-pages.ts` extracts text with `extractText` from `pdf-source.ts` and asks `DamageCheck` from `document/page-damage.ts` about each page.
 - Counting pages is separate from the import. `startCounting` and `stopCounting` in `activity.ts` run it per book, so other imports go on meanwhile. It can be stopped at any time and gives up after 30 seconds.
-- Adding a PDF that is already stored reads the stored copy back in full. An intact copy stays and the new one is dropped. A damaged or missing one is replaced by the new copy, and the panel says "Repaired the stored copy of …".
+- Adding a PDF that is already stored reads the stored copy back in full. An intact copy stays and the new one is dropped. A damaged or missing one is replaced by the new copy, and the panel says "Repaired the stored copy of …". Text extracted from the old copy is deleted.
 - `recoverStorage` in `recover.ts` settles interrupted work. The panel calls it when it opens. An app that opens elsewhere must call it too.
 - Failures are `StorageError` with a `code`, for example `quota`, `missing`, `damaged`, `busy`, `slow` or `password`. The sentence people read comes from `explain(code, name)` in `errors.ts`.
 - `displayName` in `apps/web/src/file-name.ts` makes a file name safe to show. The stored name is not changed.
@@ -79,6 +79,7 @@ Playwright's WebKit is not Safari, so this says little about Apple devices. In t
 ## Not proven
 
 - Safari, iOS, Android, low-memory devices and headed browsers. No phone was tested.
+- A tab that is still shutting down holds its lock for up to a few seconds on a busy machine. The Storage panel then leaves its partial copy alone, and removes it the next time it opens.
 - Browsers without Web Locks. The two-minute rule has a unit test only.
 - Power loss, a killed browser process, and eviction by the browser. The kill test closes the tab.
 - A real full disk. The quota tests lower Chromium's quota.
@@ -96,7 +97,7 @@ pnpm exec vitest run apps/web/src/storage                                   # 20
 pnpm exec eslint apps/web/src/storage tests/storage.spec.ts scripts         # clean
 pnpm typecheck                                                              # clean
 READER_OUT_DIR=dist-storage pnpm build                                      # built
-READER_OUT_DIR=dist-storage E2E_PORT=4177 pnpm test:e2e tests/storage.spec.ts  # 36 passed
+READER_OUT_DIR=dist-storage E2E_PORT=4177 pnpm test:e2e tests/storage.spec.ts  # 38 passed
 ```
 
 Vite 8 allows one preview server per project, so two builders cannot run `test:e2e` at the same moment even on different ports. The second one stops with "Found another Vite preview process". Retry when the other run ends.

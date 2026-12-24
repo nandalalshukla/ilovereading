@@ -245,7 +245,7 @@ export function PagedView({ layout, spread, animate, onLand, renderPage, ref }: 
       request(dx < 0 ? 1 : -1);
       return;
     }
-    if (Math.hypot(dx, dy) > 6 || (event.target as Element).closest('button, mark, .reflow-crop')) return;
+    if (Math.hypot(dx, dy) > 6 || (event.target as Element).closest('button, mark, .reflow-crop, .reflow-inline')) return;
     const box = event.currentTarget.getBoundingClientRect();
     const edge = Math.max(44, geometry.marginInline + (box.width - pageWidth * pagesPerSpread) / 2);
     if (event.clientX < box.left + edge) request(-1);

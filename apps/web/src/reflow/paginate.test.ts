@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  chapterStarts, createChunker, createPaginator, joinsNext, keepsWithNext, markerLength, pageAt, splitByHighlights, splitByStyles,
+  chapterStarts, createChunker, createPaginator, joinsNext, keepsWithNext, markerLength, pageAt, setApart, splitByHighlights, splitByStyles,
 } from './paginate';
 import type { MeasuredBlock } from './paginate';
 import { sampleDocument } from './test-support';
@@ -113,6 +113,27 @@ describe('pagination', () => {
     const name = textBlock(2, 1, { keepWithNext: true });
     expect(shape(paginate(100, [textBlock(0, 1), chapter, name, textBlock(3, 1)])))
       .toEqual([[[0, 0, 1]], [[1, 0, 1], [2, 0, 1], [3, 0, 1]]]);
+  });
+
+  it('sees where the source left a gap or began a new page', () => {
+    const { blocks } = sampleDocument(['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, text: `Text ${id}` })));
+    const place = (index: number, pageIndex: number, top: number, height = 0.02) => {
+      blocks[index]!.sources = [{ pageIndex, bbox: [0.1, top, 0.9, top + height], start: 0, end: 6 }];
+    };
+    place(0, 0, 0.8);
+    place(1, 0, 0.828);
+    // Less than two lines lower is ordinary spacing.
+    place(2, 0, 0.88);
+    // The page before was full, so the text only ran on.
+    place(3, 1, 0.1);
+    place(4, 3, 0.1);
+    expect([...setApart(blocks)].sort()).toEqual([2, 4]);
+    place(2, 0, 0.86);
+    expect([...setApart(blocks)].sort()).toEqual([4]);
+    // Sideways text is as tall as a paragraph, so distances between it say nothing.
+    place(1, 0, 0.1, 0.3);
+    place(2, 0, 0.8, 0.02);
+    expect([...setApart(blocks)].sort()).toEqual([4]);
   });
 
   it('finds the page for a text position', () => {

@@ -93,7 +93,7 @@ export function useBookLayout(
       host: host.current,
       geometry: bookGeometry(stage.width, stage.height, settings),
       settings,
-      pageSizes: book.pageSizes,
+      facts: book.facts,
       signal,
     }).then((next) => {
       if (signal.aborted) return;

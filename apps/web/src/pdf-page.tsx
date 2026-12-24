@@ -91,25 +91,25 @@ export function PdfPage({
   return (
     <div className="pdf-page">
       <div>
-        <h3>Source preview</h3>
+        <h3>Page preview</h3>
         {renderState === 'pending' && <p role="status">Rendering page…</p>}
         {renderState === 'error' && <p role="alert">This page could not be rendered.</p>}
         <canvas ref={canvasRef} hidden={renderState !== 'ready'} role="img" aria-label={`Source page ${number}`} />
       </div>
       <div>
         <h3>Extracted text</h3>
-        {renderState !== 'error' && !text && !textError && <p>Reading text layer…</p>}
-        {textError && <p role="alert">This page's text layer could not be read.</p>}
+        {renderState !== 'error' && !text && !textError && <p>Reading the text…</p>}
+        {textError && <p role="alert">The text of this page could not be read.</p>}
         {text && (
           <>
-            {text.truncated && <p role="status">This page exceeded the lab's text limit. Additional text was omitted.</p>}
+            {text.truncated && <p role="status">This page holds more text than the lab shows. The rest is left out.</p>}
             {text.text ? (
               <>
-                <p>Text layer order may differ from reading order. Check the source for figures, tables and equations.</p>
+                <p>The text may be out of order. Check the page preview for figures, tables and equations.</p>
                 <pre>{text.text}</pre>
                 <details>
                   <summary>Sample text positions</summary>
-                  <p>Text origins in PDF page coordinates, in PDF user units.</p>
+                  <p>Where each piece of text starts, in points from the bottom-left corner of the page.</p>
                   <ul>
                     {text.placements.map(({ text, x, y }, index) => (
                       <li key={index}>{text} ({Math.round(x)}, {Math.round(y)})</li>
@@ -117,7 +117,7 @@ export function PdfPage({
                   </ul>
                 </details>
               </>
-            ) : <p>No selectable text was found in the inspected text layer. Check the source preview.</p>}
+            ) : <p>No text was found on this page. Check the page preview.</p>}
           </>
         )}
         {ocr && <PageOcr canvasRef={canvasRef} selection={ocr.selection} region={ocr.region} />}

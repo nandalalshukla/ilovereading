@@ -304,7 +304,8 @@ export function buildPassword() {
   return {
     bytes: buildPdf([{ content: content.join('\n'), media: [0, 0, 360, 540] }], standardSecurity(password, 'lantern-owner')),
     expected: {
-      fixture: 'password.pdf', password, pages: 1, excluded: [], warnings: {},
+      // PDF.js encrypts the copy that is checked for damage again.
+      fixture: 'password.pdf', password, pages: 1, excluded: [], warnings: { 0: ['damage-unchecked'] },
       blocks: [{ type: 'heading', level: 1, pageIndex: 0, text: heading }, { type: 'paragraph', pageIndex: 0, text: paragraph }],
     },
   };

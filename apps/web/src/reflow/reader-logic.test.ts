@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { isTextBlock } from '../document/model';
+import type { InlineRegion } from '../document/model';
 import { coverageNotes, formatPages, plainSummary } from './coverage-notes';
 import { createLocator, sourcePagesOf } from './locator';
 import { placeHighlights } from './session';
 import { bookGeometry, defaultSettings } from './settings';
-import { cropSize, displayBox } from './source-geometry';
+import { cropSize, displayBox, inlineSize } from './source-geometry';
 import { sampleDocument } from './test-support';
 import { evenLines } from './text-lines';
 import { dragCompletes, leafAt, mountedPages, requestTurn, turnDistance } from './turn';
@@ -87,6 +89,23 @@ describe('source regions', () => {
     expect(rounded(270)).toEqual([0.2, 0.7, 0.6, 0.9]);
   });
 
+  it('sets a picture inside a line in proportion to its text', () => {
+    const pages = new Map([[0, { width: 600, height: 800, rotation: 0 }], [1, { width: 600, height: 800, rotation: 90 }]]);
+    const { blocks: [block] } = sampleDocument([{ id: 'a', text: 'Add cup of oil.' }]);
+    if (!block || !isTextBlock(block)) throw new Error('Expected text.');
+    const size = (kind: InlineRegion['kind'], height: number, width = 0.02) => (
+      inlineSize({ at: 4, bbox: [0.2, 0, 0.2 + width, height], pageIndex: 0, kind }, block, pages)
+    );
+    expect(size('mark', 0.018).height).toBeCloseTo(0.9);
+    expect(size('mark', 0.018).ratio).toBeCloseTo((0.02 * 600) / (0.018 * 800));
+    // Never too small to see, never so large that it reaches other lines.
+    expect(size('mark', 0.004).height).toBe(0.8);
+    expect(size('mark', 0.05).height).toBe(1.1);
+    expect(size('fraction', 0.01).height).toBe(1.3);
+    expect(size('icon', 0.01, 0.5).height * size('icon', 0.01, 0.5).ratio).toBeLessThanOrEqual(12.001);
+    expect(inlineSize({ at: 0, bbox: [0, 0, 1, 1], pageIndex: 7, kind: 'mark' }, block, pages)).toEqual({ height: 1, ratio: 1 });
+  });
+
   it('fits a crop without stretching it', () => {
     const page = { width: 600, height: 800, rotation: 0 };
     expect(cropSize([0, 0, 0.5, 0.25], page, 1000, 1000)).toEqual({ width: 450, height: 300 });
@@ -116,7 +135,22 @@ describe('notes about the text', () => {
       { kind: 'warning', text: 'The text may be in the wrong order: PDF pages 1–2.' },
       { kind: 'warning', text: 'Some text could not be placed: PDF page 2.' },
       { kind: 'left-out', text: 'Repeated page headers on PDF pages 1–2.', removed: ['“THE HARBOUR” on page 1', '“Question 1” on page 2'] },
-      { kind: 'picture', text: '1 part is shown as a picture of the original, because turning the layout into text could change its meaning: PDF page 1.' },
+      { kind: 'picture', text: '1 picture or drawing is shown as on the original page: PDF page 1.' },
+    ]);
+  });
+
+  it('keeps pictures, tables and pictures inside the text apart', () => {
+    const document = sampleDocument([{ id: 'a', region: true }, { id: 'b', region: true }, { id: 'c', region: true }, { id: 'd', text: 'Add cup.' }]);
+    const [, table, lost, text] = document.blocks;
+    if (table?.type !== 'region' || lost?.type !== 'region' || !text || !isTextBlock(text)) throw new Error('Unexpected sample.');
+    table.kind = 'table';
+    lost.loss = 'picture';
+    text.inlineRegions = [{ at: 4, bbox: [0, 0, 0.1, 0.1], pageIndex: 0, kind: 'fraction' }];
+    const notes = coverageNotes(document).map(({ text: note }) => note);
+    expect(notes).toEqual([
+      '1 picture or drawing is shown as on the original page: PDF page 1.',
+      '1 table, equation or similar part is shown as a picture of the original, because turning the layout into text could change its meaning: PDF page 1.',
+      'Small pictures inside the text, such as tick boxes or fractions, are shown as on the original page: PDF page 1.',
     ]);
   });
 

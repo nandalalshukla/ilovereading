@@ -94,20 +94,21 @@ export const firstExtraObject = (pageCount) => 3 + fontObjects.length + pageCoun
 
 /**
  * Writes a complete PDF from pages of { content, media, crop, rotate }. A page may also have
- * `images` (names to object numbers), `annotations` (object numbers) and a `filter` that its
+ * `images` and `fonts` of its own (names to object numbers), `annotations` (object numbers) and a `filter` that its
  * content already went through. `extra` holds further objects of { head, stream }.
  */
 export function buildPdf(pages, security, extra = []) {
   const pageStart = 3 + fontObjects.length;
-  const fonts = fontObjects.map((_, index) => `/F${index + 1} ${3 + index} 0 R`).join(' ');
+  const shared = fontObjects.map((_, index) => [`F${index + 1}`, 3 + index]);
   const objects = [
     { head: '<< /Type /Catalog /Pages 2 0 R >>' },
     { head: `<< /Type /Pages /Kids [${pages.map((_, index) => `${pageStart + index * 2} 0 R`).join(' ')}] /Count ${pages.length} >>` },
     ...fontObjects.map((head) => ({ head })),
   ];
-  for (const [index, { content, media, crop, rotate, images, annotations, filter }] of pages.entries()) {
+  for (const [index, { content, media, crop, rotate, images, fonts: own = {}, annotations, filter }] of pages.entries()) {
     const entries = (crop ? ` /CropBox [${crop.join(' ')}]` : '') + (rotate ? ` /Rotate ${rotate}` : '') +
       (annotations ? ` /Annots [${annotations.map((number) => `${number} 0 R`).join(' ')}]` : '');
+    const fonts = [...shared, ...Object.entries(own)].map(([name, number]) => `/${name} ${number} 0 R`).join(' ');
     const pictures = images ? ` /XObject << ${Object.entries(images).map(([name, number]) => `/${name} ${number} 0 R`).join(' ')} >>` : '';
     objects.push(
       { head: `<< /Type /Page /Parent 2 0 R /MediaBox [${media.join(' ')}]${entries} /Resources << /Font << ${fonts} >>${pictures} >> /Contents ${pageStart + index * 2 + 1} 0 R >>` },

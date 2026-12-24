@@ -14,6 +14,21 @@
       "text": "The tenant rents the upper floor of the mill from the first day of June. The rent is written in the field below."
     },
     {
+      "type": "region",
+      "kind": "figure",
+      "pageIndex": 0,
+      "bbox": [
+        0.15,
+        0.2593,
+        0.5389,
+        0.2963
+      ],
+      "contains": [
+        "420 a month"
+      ],
+      "loss": "annotation"
+    },
+    {
       "type": "paragraph",
       "pageIndex": 1,
       "text": "The plan of the mill is kept at the town hall, where anyone may ask to see it."

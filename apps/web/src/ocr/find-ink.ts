@@ -1,3 +1,4 @@
+import type { TextRun } from '../document/model';
 import type { GrayRaster } from './prepare-raster';
 
 /** Pixels: [left, top, right, bottom]. */
@@ -14,6 +15,39 @@ const minStroke = 4;
 const minSide = 0.14;
 /** Many more pieces than a page has drawings mean that the paper itself was measured. */
 const maxDrawings = 30;
+
+/** Words read from handwriting, signatures and ticked boxes score below this. Measured in docs/agents/ocr-quality.md. */
+const surelyRead = 75;
+
+/** Recognized words that stand in one line, without a gap as wide as between columns. */
+function toLines(words: readonly TextRun[], pageShape: number): TextRun[][] {
+  const lines: TextRun[][] = [];
+  for (const word of [...words].sort((a, b) => a.bbox[0] - b.bbox[0])) {
+    const height = word.bbox[3] - word.bbox[1];
+    const line = lines.find((own) => {
+      const { bbox } = own.at(-1)!;
+      const shared = Math.min(bbox[3], word.bbox[3]) - Math.max(bbox[1], word.bbox[1]);
+      return shared > Math.min(height, bbox[3] - bbox[1]) * 0.4 && (word.bbox[0] - bbox[2]) * pageShape < Math.max(height, bbox[3] - bbox[1]) * 2.5;
+    });
+    if (line) line.push(word);
+    else lines.push([word]);
+  }
+  return lines;
+}
+
+/**
+ * The words that are certain enough to say what the ink below them is. A doubtful word inside a
+ * line that was read well is still a word. Otherwise its ink stays visible as a picture.
+ * `pageShape` is the page's width divided by its height.
+ */
+export function wordsThatExplainInk(runs: readonly TextRun[], pageShape: number): TextRun[] {
+  const isSure = ({ origin, confidence = 0 }: TextRun) => origin === 'digital' || confidence >= surelyRead;
+  return toLines(runs, pageShape).flatMap((line) => {
+    const sure = line.filter(isSure);
+    if (sure.length >= 4 && sure.length >= line.length * 0.7) return line;
+    return sure.length >= line.length * 0.6 ? sure : line.filter(({ origin }) => origin === 'digital');
+  });
+}
 
 type Cells = { marked: Uint8Array; columns: number; rows: number };
 

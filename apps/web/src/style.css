@@ -49,6 +49,14 @@ body {
   text-decoration: none;
 }
 
+/* All views fit in one row on a phone, also where the system font is wide. */
+@media (max-width: 24rem) {
+  .lab-header nav {
+    column-gap: .5rem;
+    font-size: .875rem;
+  }
+}
+
 .lab-header a:hover {
   color: var(--text);
 }

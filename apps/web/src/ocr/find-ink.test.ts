@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { findUnreadInk } from './find-ink';
+import type { TextRun } from '../document/model';
+import { findUnreadInk, wordsThatExplainInk } from './find-ink';
 import type { PixelBox } from './find-ink';
 
 const dpi = 200;
@@ -66,5 +67,36 @@ describe('unread ink', () => {
     const raster = paper();
     for (let index = 0; index < 60; index += 1) outline(raster, box(40 + (index % 8) * 115, 60 + Math.floor(index / 8) * 160, 90 + (index % 8) * 115, 110 + Math.floor(index / 8) * 160));
     expect(find(raster)).toBeNull();
+  });
+});
+
+describe('words that explain the ink below them', () => {
+  /** Words side by side in one line, with their confidence. */
+  const line = (words: readonly (readonly [string, number])[], origin: TextRun['origin'] = 'ocr', top = 0.1): TextRun[] =>
+    words.map(([text, confidence], index) => ({
+      text, origin, fontSize: 0.02, bbox: [0.05 + index * 0.1, top, 0.13 + index * 0.1, top + 0.02], ...(origin === 'ocr' ? { confidence } : {}),
+    }));
+  const explained = (runs: readonly TextRun[]) => wordsThatExplainInk(runs, 0.7).map(({ text }) => text);
+
+  test('scribbles and ticked boxes that OCR took for words do not', () => {
+    expect(explained(line([['ase', 31], ['Vv', 52]]))).toEqual([]);
+    expect(explained(line([['Signed', 95], ['ode', 40]]))).toEqual([]);
+    expect(explained(line([['M', 60], ['Yes', 95], ['No', 94]]))).toEqual(['Yes', 'No']);
+  });
+
+  test('a doubtful word in a line that was read well does', () => {
+    const words = [['The', 96], ['old', 95], ['brldge', 55], ['was', 94], ['closed', 93]] as const;
+    expect(explained(line(words))).toEqual(words.map(([text]) => text));
+  });
+
+  test('a line does not vouch for a scribble in the next column or line', () => {
+    const sure = line([['The', 96], ['old', 95], ['bridge', 95], ['was', 94], ['closed', 93]]);
+    const scribble: TextRun = { text: 'ase', origin: 'ocr', confidence: 30, fontSize: 0.02, bbox: [0.8, 0.1, 0.88, 0.12] };
+    expect(explained([...sure, scribble])).not.toContain('ase');
+    expect(explained([...sure, ...line([['Vv', 30]], 'ocr', 0.14)])).not.toContain('Vv');
+  });
+
+  test('digital text always does', () => {
+    expect(explained(line([['Total', 0]], 'digital'))).toEqual(['Total']);
   });
 });

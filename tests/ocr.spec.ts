@@ -51,7 +51,7 @@ test('recognizes a raster-only local PDF using the same-origin English model', a
 
   const source = page.getByRole('img', { name: 'Source page 1' });
   await expect(source).toBeVisible();
-  await expect(page.getByText(/No selectable text was found/)).toBeVisible();
+  await expect(page.getByText(/No text was found on this page/)).toBeVisible();
   const ocr = page.getByRole('region', { name: 'English OCR' });
   await expect(ocr.getByRole('status')).toHaveText('OCR complete.', { timeout: ocrTimeout });
   await expect(ocr.locator('pre')).toHaveText(expectedScanText);
@@ -82,7 +82,7 @@ test('uses the digital layer until forced and classifies raster and blank pages 
   const forceOcr = ocr.getByRole('button', { name: 'Run English OCR', exact: true });
   const nextPage = page.getByRole('button', { name: 'Next page' });
   await expect(page.getByText('The station is open.', { exact: true })).toBeVisible();
-  await expect(ocr.getByText('Digital text found. Automatic OCR was skipped.', { exact: true })).toBeVisible();
+  await expect(ocr.getByText('This page already has text. OCR was not needed.', { exact: true })).toBeVisible();
   await expect(forceOcr).toBeEnabled();
   await expect(ocr.locator('pre')).toHaveCount(0);
   expect(network.modelRequests).toEqual([]);
@@ -99,7 +99,7 @@ test('uses the digital layer until forced and classifies raster and blank pages 
   await nextPage.click();
   await expect(page.getByRole('img', { name: 'Source page 3' })).toBeVisible();
   await expect(page.getByText('Field notes', { exact: true })).toBeVisible();
-  await expect(ocr.getByText('OCR is limited to the raster region. Digital text is shown separately.')).toBeVisible();
+  await expect(ocr.getByText('OCR reads only the picture on this page. The other text is shown above.')).toBeVisible();
   await expect(ocr.getByRole('status')).toHaveText('OCR complete.', { timeout: ocrTimeout });
   await expect(ocr.locator('pre')).toHaveText(expectedScanText);
   await ocr.getByText('Sample OCR word positions', { exact: true }).click();
@@ -115,7 +115,7 @@ test('uses the digital layer until forced and classifies raster and blank pages 
   await nextPage.click();
   await expect(page.getByRole('img', { name: 'Source page 4' })).toBeVisible();
   await expect(ocr.getByText(
-    'No raster images or usable digital text were found. Automatic OCR was skipped.',
+    'No pictures or usable text were found. OCR was not needed.',
     { exact: true },
   )).toBeVisible();
   await expect(forceOcr).toBeEnabled();

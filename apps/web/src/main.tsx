@@ -57,7 +57,9 @@ function ReaderLab() {
       isFirstView.current = false;
       return;
     }
-    content.current?.focus({ preventScroll: true });
+    // An open book takes the focus itself, so that the arrow keys go on turning its pages.
+    const target = active.id === 'reader' ? reader.current?.querySelector<HTMLElement>('[data-view-focus]') : null;
+    (target ?? content.current)?.focus({ preventScroll: true });
     window.scrollTo(0, active.id === 'reader' ? readerScroll.current : 0);
   }, [active]);
 

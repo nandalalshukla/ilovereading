@@ -1,5 +1,5 @@
 import { isTextBlock } from '../document/model';
-import type { Block, InlineStyle, RegionBlock, TextRange } from '../document/model';
+import type { Block, InlineStyle, RegionBlock, SourceSpan, TextRange } from '../document/model';
 
 /** Part of a block on one page. Regions always have start = end = 0. */
 export type Fragment = {
@@ -190,26 +190,60 @@ export function keepsWithNext(blocks: readonly Block[], index: number) {
   return joinsNext(blocks, index) || (blocks[index]?.type === 'heading' && index < blocks.length - 1);
 }
 
-/** Share of the source page that has to stay empty before a chapter counts as starting on a new page. */
-const emptyShare = 0.1;
+/**
+ * Whether a region only marks the place where something is missing. A damaged page that gave no
+ * text is shown as a picture. After its text, that picture would show the same words again.
+ */
+export function marksLoss(blocks: readonly Block[], index: number) {
+  const block = blocks[index];
+  if (block?.type !== 'region' || (block.loss !== 'picture' && block.loss !== 'content')) return false;
+  return block.kind !== 'page' || blocks[index - 1]?.sources.at(-1)?.pageIndex === block.sources[0]?.pageIndex;
+}
 
-/** Headings that the PDF put at the top of a page after leaving the previous one unfinished. */
-export function chapterStarts(blocks: readonly Block[]): ReadonlySet<number> {
+/** Share of the source page that has to stay empty before what follows counts as starting on a new page. */
+const emptyShare = 0.1;
+/** A page that ends above this was left unfinished even in a document where every page is short. */
+const halfEmpty = 0.6;
+
+/** Blocks that the PDF put at the top of a page after leaving the previous one unfinished. */
+function pageStarts(blocks: readonly Block[]) {
   const bottoms = new Map<number, number>();
-  for (const { sources } of blocks) {
+  for (const [index, { sources }] of blocks.entries()) {
+    // Its box is the whole page, however little of that was used.
+    if (marksLoss(blocks, index)) continue;
     for (const { pageIndex, bbox } of sources) bottoms.set(pageIndex, Math.max(bottoms.get(pageIndex) ?? 0, bbox[3]));
   }
   const sorted = [...bottoms.values()].sort((a, b) => a - b);
   // Most pages end where the text area does. A footnote or a figure may reach lower.
   const usualBottom = sorted[Math.floor((sorted.length - 1) * 0.75)] ?? 1;
-  const starts = new Set<number>();
-  blocks.forEach((block, index) => {
-    const before = blocks[index - 1]?.sources.at(-1);
+  const unfinished = Math.max(usualBottom - emptyShare, halfEmpty);
+  return blocks.flatMap((block, index) => {
+    const before = blocks[marksLoss(blocks, index - 1) ? index - 2 : index - 1]?.sources.at(-1);
     const first = block.sources[0];
-    if (block.type !== 'heading' || !before || !first || first.pageIndex <= before.pageIndex) return;
-    if (before.bbox[3] < usualBottom - emptyShare || first.pageIndex > before.pageIndex + 1) starts.add(index);
+    if (!before || !first || first.pageIndex <= before.pageIndex) return [];
+    return before.bbox[3] < unfinished || first.pageIndex > before.pageIndex + 1 ? [index] : [];
   });
-  return starts;
+}
+
+export function chapterStarts(blocks: readonly Block[]): ReadonlySet<number> {
+  return new Set(pageStarts(blocks).filter((index) => blocks[index]?.type === 'heading'));
+}
+
+/** Empty space that stands out from ordinary paragraph spacing, in heights of the text around it. */
+const clearGap = 1.2;
+/** Taller than any line of text, as sideways text is. */
+const maxLineHeight = 0.08;
+
+function hasClearGap(before: SourceSpan | undefined, first: SourceSpan | undefined) {
+  if (!before || !first || first.pageIndex !== before.pageIndex) return false;
+  const height = Math.max(before.bbox[3] - before.bbox[1], first.bbox[3] - first.bbox[1]);
+  return height < maxLineHeight && first.bbox[1] - before.bbox[3] > height * clearGap;
+}
+
+/** Text that the PDF set apart from the text before it, by empty space or by starting a new page. */
+export function setApart(blocks: readonly Block[]): readonly number[] {
+  const gaps = blocks.flatMap((block, index) => (hasClearGap(blocks[index - 1]?.sources.at(-1), block.sources[0]) ? [index] : []));
+  return [...gaps, ...pageStarts(blocks)];
 }
 
 export function pageAt(pages: readonly BookPage[], blockIndex: number, offset: number) {

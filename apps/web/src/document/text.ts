@@ -10,6 +10,13 @@ const radicals: Record<string, string> = {
   '\u2EEB': '斉', '\u2EED': '歯', '\u2EEF': '竜', '\u2EF2': '亀',
 };
 
+/** Letters that Persian, Urdu and their neighbours use and Arabic does not. */
+export const hasPersianLetters = (text: string) => /[\u067E\u0686\u0698\u06A9\u06AF\u0679\u0688\u0691\u06BA\u06D2]/.test(text.normalize('NFKC'));
+
+/** Arabic fonts often name their heh and yeh after the letters of Urdu and Persian that look the same. */
+export const toArabicLetters = (text: string) => text
+  .replace(/[\uFBA6-\uFBAD\u06BE\u06C1]/g, '\u0647').replace(/[\uFBFC-\uFBFF\u06CC]/g, '\u064A');
+
 /** Same words, plain characters: ligatures expanded, invisible characters gone, one space between words. */
 export function normalizeText(text: string) {
   return text
@@ -59,6 +66,33 @@ export function isRightToLeft(text: string) {
   const rtl = text.match(/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFE]/g)?.length ?? 0;
   const ltr = text.match(/[A-Za-z\u00C0-\u024F\u0370-\u052F]/g)?.length ?? 0;
   return rtl > ltr;
+}
+
+const mirrored: Record<string, string> = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '«': '»', '»': '«' };
+
+/**
+ * Brackets in text that runs from right to left. Many files name the shape that is drawn, which
+ * is the opposite of the character. One that opens stands before a word, one that closes after it.
+ */
+export function mirrorBrackets(text: string, before: string, after: string) {
+  return text.replace(/[()[\]{}«»]/g, (bracket, at: number) => {
+    const isApart = (character: string) => character === '' || /[\s.,;:!?،؛؟]/.test(character);
+    const [previous, next] = [text.charAt(at - 1) || (at === 0 ? before : ''), text.charAt(at + 1) || after];
+    const looksOpen = isApart(previous) && !isApart(next);
+    const looksClosed = !isApart(previous) && isApart(next);
+    return /[([{«]/.test(bracket) ? (looksClosed ? mirrored[bracket]! : bracket) : (looksOpen ? mirrored[bracket]! : bracket);
+  });
+}
+
+const hangul = /\p{Script=Hangul}/u;
+/** Korean lines may break inside a word, and nothing on the page shows whether they do. */
+export const mayBreakHangul = (before: string, after: string) => hangul.test(before.at(-1) ?? '') && hangul.test(after.charAt(0));
+
+/** Whether both parts of a Korean line break are one word elsewhere in the document. */
+export function joinsHangul(before: string, after: string, { words }: Vocabulary) {
+  if (!mayBreakHangul(before, after)) return false;
+  const [head, tail] = [/\p{L}+$/u.exec(before)?.[0] ?? '', /^\p{L}+/u.exec(after)?.[0] ?? ''];
+  return words.has((head + tail).toLowerCase());
 }
 
 export const endsSentence = (text: string) => /[.!?:;…。！？؟]["'”’)\]]*$/.test(text);

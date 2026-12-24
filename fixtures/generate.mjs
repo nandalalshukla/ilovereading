@@ -6,7 +6,8 @@ import {
   buildCorrupt, buildNovel, buildPassword, buildRotatedCrop, buildTwoColumn, earlierExpectations,
 } from './documents.mjs';
 import {
-  buildAnnotations, buildDamaged, buildMarks, buildPhotoText, buildRows, buildScanDrawing, buildTitles,
+  buildAnnotations, buildBorrowedFonts, buildDamaged, buildMarks, buildPhotoText, buildRows, buildScanDrawing,
+  buildScanFormats, buildTitles,
 } from './edge-cases.mjs';
 
 const outputDirectory = new URL('../apps/web/public/fixtures/', import.meta.url);
@@ -156,6 +157,8 @@ const documents = {
   'marks.pdf': buildMarks(),
   'titles.pdf': buildTitles(),
   'scan-drawing.pdf': buildScanDrawing(scanPixels),
+  'scan-formats.pdf': buildScanFormats(),
+  'borrowed-fonts.pdf': buildBorrowedFonts(),
 };
 const expectedDirectory = new URL('./expected/', import.meta.url);
 mkdirSync(expectedDirectory, { recursive: true });

@@ -1,4 +1,6 @@
 import { Buffer } from 'node:buffer';
+import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { breakLines, buildPdf, firstExtraObject, measure, showText } from './typeset.mjs';
 
@@ -48,7 +50,12 @@ export function buildAnnotations() {
     content: setParagraph(text, 460).operators.join('\n'), media, annotations: [index === 0 ? first : first + 2],
   }));
   return finish('annotations.pdf', pages, {
-    blocks: [paragraph(0, lease), paragraph(1, visit)], warnings: { 0: ['annotations-not-in-text'] },
+    blocks: [
+      paragraph(0, lease),
+      { type: 'region', kind: 'figure', pageIndex: 0, bbox: canonical([54, 380, 194, 400]), contains: ['420 a month'], loss: 'annotation' },
+      paragraph(1, visit),
+    ],
+    warnings: { 0: ['annotations-not-in-text'] },
   }, extra);
 }
 
@@ -76,7 +83,7 @@ export function buildDamaged() {
     { content: broken.toString('latin1'), media, filter: 'FlateDecode' },
   ];
   return finish('damaged.pdf', pages, {
-    blocks: [paragraph(0, kept), wholePage(1), paragraph(3, cut)],
+    blocks: [paragraph(0, kept), { ...wholePage(1), loss: 'content' }, paragraph(3, cut), { ...wholePage(3), loss: 'content' }],
     warnings: { 1: ['page-damaged'], 3: ['page-damaged'] },
   });
 }
@@ -177,17 +184,17 @@ export function buildMarks() {
   content.push(showText('4', { x: center - measure('4', 9) / 2, y: bar - 8, size: 9 }));
   content.push(`0.6 w ${(center - 4).toFixed(3)} ${bar} m ${(center + 4).toFixed(3)} ${bar} l S`);
   content.push(showText('cup of oil.', { x: center + 9, y: level, size }));
-  blocks.push(paragraph(0, 'Add'));
-  blocks.push({ type: 'region', kind: 'equation', pageIndex: 0, bbox: canonical([center - 4, bar - 7, center + 4, bar + 8]), contains: ['3', '4'] });
-  blocks.push(paragraph(0, 'cup of oil.'));
+  blocks.push({
+    ...paragraph(0, 'Add cup of oil.'),
+    inline: [{ kind: 'fraction', before: 'cup of oil.', bbox: canonical([center - 4, bar - 7, center + 4, bar + 8]), text: '3/4' }],
+  });
 
   for (const [index, [text, ticked]] of [['The gas is off', true], ['The doors are locked', false], ['The lamp is lit', true]].entries()) {
     const y = 280 - index * 20;
     content.push(`0.8 w ${left} ${y - 1} 9 9 re S`);
     if (ticked) content.push(`1.2 w ${left + 2} ${y + 3} m ${left + 4} ${y + 1} l ${left + 7} ${y + 6} l S`);
     content.push(showText(text, { x: left + 16, y, size }));
-    blocks.push({ type: 'region', kind: 'figure', pageIndex: 0, bbox: canonical([left, y - 1, left + 9, y + 8]), contains: [] });
-    blocks.push({ type: 'listItem', pageIndex: 0, text });
+    blocks.push({ type: 'listItem', pageIndex: 0, text, inline: [{ kind: 'mark', before: text, bbox: canonical([left, y - 1, left + 9, y + 8]) }] });
   }
   for (const [index, text] of ['A coil of rope', 'A tin of paraffin', 'A spare wick'].entries()) {
     const y = 200 - index * 20;
@@ -265,4 +272,81 @@ export function buildScanDrawing({ pixels, width: textWidth, height: textHeight 
     stream: deflateSync(page, { level: 9 }),
     entries: `/Type /XObject /Subtype /Image /Width ${columns} /Height ${rows} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode `,
   }]);
+}
+
+/** One black-and-white picture as a JBIG2 stream: page information, a region coded like a fax, and the end. */
+function wrapJbig2(data, columns, rows) {
+  const segment = (number, type, content) => {
+    const head = Buffer.alloc(11);
+    head.writeUInt32BE(number, 0);
+    head[4] = type;
+    head[6] = 1;
+    head.writeUInt32BE(content.length, 7);
+    return Buffer.concat([head, content]);
+  };
+  const size = Buffer.alloc(8);
+  size.writeUInt32BE(columns, 0);
+  size.writeUInt32BE(rows, 4);
+  return Buffer.concat([
+    segment(0, 48, Buffer.concat([size, Buffer.alloc(11)])),
+    // The byte after the position selects the fax coding.
+    segment(1, 38, Buffer.concat([size, Buffer.alloc(9), Buffer.from([1]), data])),
+    segment(2, 49, Buffer.alloc(0)),
+  ]);
+}
+
+const hurry = 'The clerk scanned this sheet in a hurry, and half of the picture never arrived.';
+
+/** The clean scan as JPEG 2000, as JBIG2 and as a fax-coded A4 page at 600 dpi. The last picture is cut off. */
+export function buildScanFormats() {
+  const read = (name) => readFileSync(new URL(`./scans/${name}`, import.meta.url));
+  const [columns, rows, largeColumns, largeRows] = [912, 232, 4960, 7016];
+  const jpeg2000 = read('clean-print.jp2');
+  const image = (across, down, rest, stream) =>
+    ({ stream, entries: `/Type /XObject /Subtype /Image /Width ${across} /Height ${down} ${rest} ` });
+  const blackAndWhite = '/ColorSpace /DeviceGray /BitsPerComponent 1';
+  const first = firstExtraObject(4);
+  const { operators, next } = setParagraph(hurry, 460);
+  const page = (number, box, text = []) => ({
+    content: [...text, `q ${box[2] - box[0]} 0 0 ${box[3] - box[1]} ${box[0]} ${box[1]} cm /Scan Do Q`].join('\n'),
+    media, images: { Scan: first + number },
+  });
+  const small = [20, 300, width - 20, 381];
+  const cut = [left, next - 80, left + column, next];
+  return finish('scan-formats.pdf', [
+    page(0, small), page(1, small), { ...page(2, [0, 0, 595, 842]), media: [0, 0, 595, 842] }, page(3, cut, operators),
+  ], {
+    blocks: [
+      wholePage(0), wholePage(1), wholePage(2), paragraph(3, hurry),
+      { type: 'region', kind: 'figure', pageIndex: 3, bbox: canonical(cut), contains: [], loss: 'picture' },
+    ],
+    warnings: { 0: ['ocr-required'], 1: ['ocr-required'], 2: ['ocr-required'], 3: ['graphics-omitted'] },
+  }, [
+    image(columns, rows, '/Filter /JPXDecode', jpeg2000),
+    image(columns, rows, `${blackAndWhite} /Filter /JBIG2Decode`, wrapJbig2(read('clean-print.g4'), columns, rows)),
+    image(largeColumns, largeRows, `${blackAndWhite} /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns ${largeColumns} /Rows ${largeRows} >>`, read('clean-print-600dpi.g4')),
+    image(columns, rows, '/Filter /JPXDecode', jpeg2000.subarray(0, Math.floor(jpeg2000.length / 3))),
+  ]);
+}
+
+/**
+ * Text that only files shipped beside PDF.js can name: a Japanese character map and the Symbol
+ * font. The PDF embeds neither, as older office programs left them out.
+ */
+export function buildBorrowedFonts() {
+  const first = firstExtraObject(2);
+  const bridge = '昨年の冬、古い橋が大水で壊れた。';
+  // The same words in Shift JIS, which the character map 90ms-RKSJ-H reads.
+  const encoded = '8df0944e82cc937e81418cc382a28bb482aa91e5908582c589f382ea82bd8142';
+  const angles = 'The angles of the roof are called ';
+  const line = { x: left, y: 460, size };
+  return finish('borrowed-fonts.pdf', [
+    { content: `BT /J1 ${size} Tf ${left} 460 Td <${encoded}> Tj ET`, media, fonts: { J1: first } },
+    { content: `${showText(angles, line)}\nBT /S1 ${size} Tf ${(left + measure(angles, size)).toFixed(2)} 460 Td (abg) Tj ET`, media, fonts: { S1: first + 3 } },
+  ], { blocks: [paragraph(0, bridge), paragraph(1, `${angles}αβγ`)] }, [
+    { head: `<< /Type /Font /Subtype /Type0 /BaseFont /MS-Mincho /Encoding /90ms-RKSJ-H /DescendantFonts [${first + 1} 0 R] >>` },
+    { head: `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /MS-Mincho /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> /DW 1000 /FontDescriptor ${first + 2} 0 R >>` },
+    { head: '<< /Type /FontDescriptor /FontName /MS-Mincho /Flags 4 /FontBBox [0 -136 1000 859] /ItalicAngle 0 /Ascent 859 /Descent -140 /CapHeight 700 /StemV 80 >>' },
+    { head: '<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>' },
+  ]);
 }

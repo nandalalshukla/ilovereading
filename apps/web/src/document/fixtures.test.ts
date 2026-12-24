@@ -1,16 +1,20 @@
 import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { afterAll, describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test, vi } from 'vitest';
+import { maxImagePixels } from '../pdf-assets.ts';
 import { extractSourcePage } from './extract-page.ts';
 import { loadReflowDocument } from './load-document.ts';
 import { isTextBlock } from './model.ts';
-import type { Block, InlineStyle, NormBox, ReflowDocument, SourcePage } from './model.ts';
+import type { Block, InlineRegion, InlineStyle, NormBox, ReflowDocument, RegionBlock, SourcePage } from './model.ts';
 import { reconstruct } from './reconstruct.ts';
 import { buildVocabulary, joinsWithoutHyphen } from './text.ts';
 
-type ExpectedText = { type: 'heading' | 'paragraph' | 'listItem' | 'caption'; level?: number; pageIndex: number; text: string; styles?: { kind: InlineStyle['kind']; text: string }[] };
-type ExpectedRegion = { type: 'region'; kind: string; pageIndex: number; bbox: NormBox; contains: string[] };
+/** A small picture between the words, and the text that follows it. */
+type ExpectedInline = { kind: InlineRegion['kind']; before: string; bbox: NormBox; text?: string };
+type ExpectedText = { type: 'heading' | 'paragraph' | 'listItem' | 'caption'; level?: number; pageIndex: number; text: string; styles?: { kind: InlineStyle['kind']; text: string }[]; inline?: ExpectedInline[] };
+type ExpectedRegion = { type: 'region'; kind: string; pageIndex: number; bbox: NormBox; contains: string[]; loss?: RegionBlock['loss'] };
 type Expected = {
   fixture: string;
   password?: string;
@@ -31,10 +35,17 @@ const expectations = readdirSync(directory)
   .filter((name) => name.endsWith('.json'))
   .map((name) => JSON.parse(readFileSync(new URL(name, directory), 'utf8')) as Expected);
 const signal = new AbortController().signal;
+// All fixtures load at once, one of them with a picture of 35 million pixels.
+vi.setConfig({ testTimeout: 30_000 });
+/** In Node, PDF.js reads its own files from the disk. The build ships the same ones. */
+const pdfFiles = fileURLToPath(new URL('../../node_modules/pdfjs-dist/', import.meta.url)).replaceAll('\\', '/');
 
 function open(fixture: string, password?: string) {
   const data = new Uint8Array(readFileSync(new URL(`../../public/fixtures/${fixture}`, import.meta.url)));
-  return getDocument({ data, useWasm: false, enableXfa: false, stopAtErrors: true, verbosity: 0, ...(password ? { password } : {}) });
+  return getDocument({
+    data, maxImageSize: maxImagePixels, wasmUrl: `${pdfFiles}wasm/`, cMapUrl: `${pdfFiles}cmaps/`, standardFontDataUrl: `${pdfFiles}standard_fonts/`,
+    enableXfa: false, stopAtErrors: true, fontExtraProperties: true, verbosity: 0, ...(password ? { password } : {}),
+  });
 }
 
 async function load({ fixture, password }: Expected) {
@@ -150,6 +161,8 @@ describe.each(expectations.filter(({ error }) => !error))('$fixture', (expected)
       .toEqual(expected.excluded.map(({ pageIndex, reason, text }) => `${pageIndex} ${reason} ${text}`).sort());
     expect(coverage.flatMap(({ omittedGraphics = [] }) => omittedGraphics.flatMap(({ reason }) => reason === 'decoration' ? [] : [reason])))
       .toEqual(expected.omitted ?? []);
+    const losses = (own: readonly (Block | ExpectedText | ExpectedRegion)[]) => own.flatMap((block) => block.type === 'region' && block.loss ? [block.loss] : []);
+    expect(losses(blocks)).toEqual(losses(expected.blocks));
     for (const text of expected.absent ?? []) expect(JSON.stringify(blocks)).not.toContain(text);
   });
 
@@ -159,6 +172,14 @@ describe.each(expectations.filter(({ error }) => !error))('$fixture', (expected)
       : []);
     expect(styled).toEqual(expected.blocks.flatMap((block) =>
       block.type !== 'region' && block.styles ? [{ text: block.text, styles: block.styles }] : []));
+  });
+
+  test('keeps small pictures in the line they belong to, and invents none', async () => {
+    const pictures = (await loaded).blocks.flatMap((block) => isTextBlock(block) ? (block.inlineRegions ?? []).map((region) => ({ block, region })) : []);
+    const wanted = expected.blocks.flatMap((block) => block.type === 'region' ? [] : (block.inline ?? []).map((region) => ({ text: block.text, region })));
+    expect(pictures.map(({ block, region }) => ({ kind: region.kind, text: region.extractedText, before: block.text.slice(region.at), block: block.text })))
+      .toEqual(wanted.map(({ text, region }) => ({ kind: region.kind, text: region.text, before: region.before, block: text })));
+    for (const [index, { region }] of pictures.entries()) expect(intersectionOver(wanted[index]!.region.bbox, region.bbox)).toBeGreaterThan(0.95);
   });
 
   test('covers each text with ordered spans and unique, repeatable IDs', async () => {

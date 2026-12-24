@@ -26,6 +26,7 @@ let junk: string;
 let harness: string;
 
 test.beforeAll(async () => {
+  test.setTimeout(90_000);
   directory = await mkdtemp(join(tmpdir(), 'rs-'));
   large = await generator.writeLargePdf(join(directory, 'large.pdf'), { pageCount: 40, imageSide: 1290 });
   manyPages = await generator.writeLargePdf(join(directory, 'many-pages.pdf'), { pageCount: 400, imageSide: 0 });
@@ -199,6 +200,8 @@ test('removes the partial copy after a tab is closed in the middle of copying', 
   expect(await privateFiles(reopened)).toEqual([
     { name: expect.stringMatching(/\.staged$/), size: expect.any(Number) },
   ]);
+  // Until the closed tab has let go of its lock, its copy counts as still being made.
+  await expect.poll(() => reopened.evaluate(async () => (await navigator.locks.query()).held?.length), { timeout: 20_000 }).toBe(0);
 
   await openStorage(reopened);
   await expect(announcement(reopened, 'Adding large.pdf was interrupted')).toBeVisible();
@@ -360,6 +363,60 @@ test('forgets what it found out about a damaged copy once that is repaired', asy
   await expect(announcement(page, 'Repaired the stored copy of single-column.pdf.')).toBeVisible();
   await expect(books(page)).toContainText('2 pages');
   await expect(books(page).getByRole('button', { name: 'Open' })).toBeVisible();
+});
+
+test('removes the text of a damaged copy when that is replaced, and extracts it again', async ({ page }) => {
+  await openStorage(page);
+  await importFile(page, small, 'single-column.pdf');
+  await page.getByRole('button', { name: 'Extract text' }).click();
+  await expect(books(page)).toContainText('Text saved for all 2 pages.');
+  const { texts } = await savedPages(page);
+  expect(texts).toHaveLength(2);
+  // What a damaged copy leaves behind: one page read wrongly, one not at all.
+  await page.evaluate(async () => {
+    const open = indexedDB.open('reader-library');
+    await new Promise((resolve) => { open.onsuccess = resolve; });
+    const transaction = open.result.transaction(['books', 'pages'], 'readwrite');
+    transaction.objectStore('books').openCursor().onsuccess = ({ target }) => {
+      const cursor = (target as IDBRequest<IDBCursorWithValue | null>).result;
+      cursor?.update({ ...cursor.value, failedPages: 1 });
+    };
+    transaction.objectStore('pages').openCursor().onsuccess = ({ target }) => {
+      const cursor = (target as IDBRequest<IDBCursorWithValue | null>).result;
+      cursor?.update({ status: 'text', text: 'wrong', truncated: false });
+    };
+    await new Promise((resolve) => { transaction.oncomplete = resolve; });
+    open.result.close();
+  });
+  await changeStoredFile(page, 'flip');
+  await page.reload();
+  await expect(books(page)).toContainText('1 page could not be read.');
+
+  await chooser(page).setInputFiles(small);
+  await expect(announcement(page, 'The text saved from the damaged copy was removed. Extract it again.')).toBeVisible();
+  await expect(books(page)).not.toContainText('Text saved');
+  await expect(books(page)).not.toContainText('could not be read');
+  expect(await savedPages(page)).toEqual({ processedPages: 0, texts: [] });
+  await page.getByRole('button', { name: 'Extract text' }).click();
+  await expect(books(page)).toContainText('Text saved for all 2 pages.');
+  expect((await savedPages(page)).texts).toEqual(texts);
+});
+
+test('says which text may be missing from a file with damaged pages', async ({ page }) => {
+  await openStorage(page);
+  await importFile(page, fixture('damaged.pdf'), 'damaged.pdf');
+  await page.getByRole('button', { name: 'Extract text' }).click();
+  await expect(books(page)).toContainText('Text saved for 4 of 4 pages. 2 pages are damaged, so text may be missing.');
+  await expect(books(page)).not.toContainText('for all');
+  await page.getByRole('button', { name: 'Open' }).click();
+  for (const { number, isDamaged } of [{ number: 1, isDamaged: false }, { number: 2, isDamaged: true }]) {
+    await page.getByRole('spinbutton', { name: 'Page' }).fill(String(number));
+    await page.getByRole('button', { name: 'Go' }).click();
+    const saved = page.getByRole('group').filter({ hasText: 'Saved text for this page' });
+    await expect(pageImage(page, `${number} of 4`)).toBeVisible();
+    await saved.locator('summary').click();
+    await expect(saved.getByText('This page is damaged, so text may be missing.')).toHaveCount(isDamaged ? 1 : 0);
+  }
 });
 
 test('stops counting pages at once and imports another PDF meanwhile', async ({ page }) => {

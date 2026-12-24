@@ -50,8 +50,9 @@
 .reflow-reader {
   position: relative;
   display: grid;
-  grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
-  block-size: clamp(18rem, 100svh - 1rem, 62rem);
+  /* At high zoom the window has room for a line or two. Then the reader is higher than the window, and the page scrolls. */
+  grid-template: auto minmax(16rem, 1fr) auto auto / minmax(0, 1fr);
+  min-block-size: clamp(18rem, 100svh - 1rem, 62rem);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface-raised);
@@ -82,7 +83,7 @@
   }
 
   .reflow-reader {
-    block-size: 100svh;
+    min-block-size: 100svh;
     border-inline: 0;
     border-radius: 0;
   }
@@ -120,17 +121,28 @@
 .reflow-stage {
   position: relative;
   min-inline-size: 0;
+  /* The book is as high as this area, so it must not decide how high the area is. */
+  contain: size;
   background: var(--desk);
   overflow: clip;
 }
 
-.reflow-stage:focus-visible {
-  outline-offset: -3px;
-}
-
-.reflow-stage:focus-visible,
 .reflow-stage :focus-visible {
   outline-color: var(--focus);
+}
+
+/* Drawn on top, because an outline of the area itself lies under the paper that fills it. */
+.reflow-stage:focus-visible {
+  outline: none;
+}
+
+.reflow-stage:focus-visible::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  border: 3px solid var(--focus);
+  pointer-events: none;
 }
 
 .reflow-desk {
@@ -199,6 +211,13 @@
 
 .reflow-book[data-spread='2'] .reflow-page[data-side='left']::before {
   background: linear-gradient(to left, rgb(var(--shadow) / .16), rgb(var(--shadow) / .05) .75rem, transparent 2.75rem);
+}
+
+/* One page fills a phone, so its spine and the pages below it are drawn in the margins. */
+.reflow-book[data-spread='1'] .reflow-page::before {
+  background:
+    linear-gradient(to right, rgb(var(--shadow) / .16), rgb(var(--shadow) / .05) .4rem, transparent 1.1rem),
+    linear-gradient(to left, var(--edge) 1px, transparent 1px 3px, var(--edge) 3px 4px, transparent 4px);
 }
 
 .reflow-page[data-side='right']::before {
@@ -366,6 +385,79 @@
   margin-inline-start: calc(-1 * var(--marker));
 }
 
+/* A tick box from the source stands in the place of a bullet. */
+.reflow-text .reflow-paragraph.reflow-hanging {
+  padding-inline-start: var(--marker);
+}
+
+/*
+ * A picture inside a line. The box is as high as a letter whatever the picture needs, so that it never pushes
+ * lines apart. A fraction may reach into the space between the lines, which is empty there.
+ */
+.reflow-inline {
+  --height: min(var(--tall), 1.15lh);
+  position: relative;
+  display: inline-block;
+  inline-size: calc(var(--height) * var(--ratio));
+  max-inline-size: 100%;
+  block-size: 1em;
+  vertical-align: -.15em;
+  text-indent: 0;
+  cursor: zoom-in;
+}
+
+.reflow-inline canvas {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 0;
+  inline-size: 100%;
+  max-inline-size: none;
+  block-size: var(--height);
+  translate: 0 -50%;
+}
+
+.reflow-reader:not([data-tone='dark']) .reflow-inline canvas {
+  mix-blend-mode: multiply;
+}
+
+/* Tick boxes and fractions are ink like the letters around them, so on dark paper they are light too. */
+.reflow-reader[data-tone='dark'] .reflow-inline canvas {
+  filter: invert(1) hue-rotate(180deg) brightness(.85);
+  mix-blend-mode: screen;
+}
+
+/* A small picture keeps its colours, on the same soft paper that larger ones get. */
+.reflow-reader[data-tone='dark'] .reflow-inline[data-kind='icon'] canvas {
+  border-radius: 1px;
+  filter: brightness(.86);
+  mix-blend-mode: normal;
+}
+
+.reflow-gap-before {
+  margin-inline-start: .2em;
+}
+
+.reflow-gap-after {
+  margin-inline-end: .2em;
+}
+
+.reflow-inline[data-failed] {
+  outline: 1px dashed currentcolor;
+}
+
+.reflow-inline[data-failed] canvas {
+  visibility: hidden;
+}
+
+/* A picture stays on the line of the word it stands before. */
+.reflow-joined {
+  white-space: nowrap;
+}
+
+.reflow-marker .reflow-inline {
+  margin-inline-end: .5em;
+}
+
 /* The source drew this bullet as a shape, so it is not part of the text. */
 .reflow-text .reflow-unmarked:not(.reflow-continued)::before {
   content: '•';
@@ -385,7 +477,7 @@
   margin-block-start: .9rem;
 }
 
-/* The heading's own space, or the room around a picture's link, is already there. */
+/* The heading's own space, or the room around the link of a picture or notice, is already there. */
 .reflow-text :is(.reflow-headed, .reflow-after-region):not(.reflow-heading, .reflow-caption) {
   margin-block-start: 0;
 }
@@ -409,6 +501,48 @@
 
 .reflow-text sub {
   inset-block-start: .25em;
+}
+
+/* Browsers do not tell screen readers about struck text. Generated words cannot be selected, copied or counted. */
+.reflow-text del::before,
+.reflow-text del::after {
+  content: ' [crossed out: ';
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.reflow-text del::after {
+  content: '] ';
+}
+
+/* What is missing at this place. Not text of the book, so it looks and behaves differently. */
+.reflow-text .reflow-notice {
+  padding-block: .5em;
+  color: var(--ink-soft);
+  font: .875rem/1.4 system-ui, sans-serif;
+  text-align: start;
+  user-select: none;
+}
+
+.reflow-text .reflow-notice > div {
+  padding-inline-start: .75rem;
+  border-inline-start: 2px solid var(--edge);
+}
+
+.reflow-text .reflow-notice p {
+  padding: 0;
+}
+
+.reflow-text .reflow-notice-item {
+  padding: 0;
+}
+
+.reflow-notice .reflow-link {
+  padding-inline: 0;
 }
 
 /* The page's own top margin replaces the space above its first block. */
@@ -438,11 +572,6 @@
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   margin-block-start: 0;
-}
-
-/* A check box belongs to the item below it, so it starts where the list does. */
-.reflow-text .reflow-check-box[data-action='beside'] {
-  grid-template-columns: 0 auto 1fr;
 }
 
 .reflow-text .reflow-under-caption {
@@ -970,7 +1099,7 @@
 /* A phone on its side. */
 @media (max-height: 30rem) {
   .reflow-reader {
-    block-size: 100svh;
+    min-block-size: 100svh;
   }
 
   .reflow-container {
@@ -988,6 +1117,12 @@
   .reflow-keys:not([data-active]) {
     position: absolute;
     clip-path: inset(50%);
+  }
+
+  /* The lower edge of the reader may be out of sight. */
+  .reflow-toast {
+    position: fixed;
+    inset-block-end: .75rem;
   }
 }
 

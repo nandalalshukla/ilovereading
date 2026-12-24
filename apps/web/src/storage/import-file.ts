@@ -14,6 +14,7 @@ export type ImportProgress = { phase: 'copying' | 'checking' | 'comparing'; byte
 export type ImportOutcome = {
   outcome: Publication['outcome'];
   book: StoredBook;
+  removedText: Publication['removedText'];
   copyMs: number;
   checkMs: number;
 };
@@ -146,8 +147,8 @@ export async function importFile(
 
       const verified: VerifiedImport = { ...entry, state: 'verified', sha256: sourceHash, updatedAt: Date.now() };
       await putImport(verified);
-      const { outcome, book } = await finishImport(verified, { signal, onProgress });
-      return { outcome, book, copyMs: copied - started, checkMs: checked - copied };
+      const { outcome, book, removedText } = await finishImport(verified, { signal, onProgress });
+      return { outcome, book, removedText, copyMs: copied - started, checkMs: checked - copied };
     } catch (error) {
       await staged?.close().catch(() => undefined);
       // Both steps are repeated by recovery if they fail here.

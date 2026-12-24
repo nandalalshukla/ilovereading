@@ -1,10 +1,13 @@
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import type { PDFPageProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { maxImagePixels, pdfAssetFolder } from './pdf-assets';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 export const maxPdfBytes = 32 * 1024 * 1024;
+/** Larger pictures are decoded once and kept at a reduced size, which bounds what stays in memory. */
+const maxBitmapPixels = 16_000_000;
 const maxTextUnits = 100_000;
 const maxTextRuns = 4_000;
 
@@ -15,14 +18,27 @@ export async function readPdf(file: Blob) {
   return new Uint8Array(await file.arrayBuffer());
 }
 
-export function openPdf(data: Uint8Array) {
-  return getDocument({
-    data,
+/** Settings that every PDF is opened with, so that a stored book reads the same as an opened one. */
+export function pdfOptions() {
+  const folder = `/${pdfAssetFolder}/`;
+  return {
     enableXfa: false,
-    useWasm: false,
     stopAtErrors: true,
-    maxImageSize: 16_000_000,
-  });
+    // The names of fonts, which tell headings, formulas, code and ticks apart.
+    fontExtraProperties: true,
+    // Decoders, character maps and symbol fonts from this site, fetched by the worker when a page needs them.
+    useWasm: true,
+    useWorkerFetch: true,
+    wasmUrl: folder,
+    cMapUrl: folder,
+    standardFontDataUrl: folder,
+    maxImageSize: maxImagePixels,
+    canvasMaxAreaInBytes: maxBitmapPixels * 4,
+  };
+}
+
+export function openPdf(data: Uint8Array) {
+  return getDocument({ data, ...pdfOptions() });
 }
 
 export function previewDimensions(width: number, height: number) {

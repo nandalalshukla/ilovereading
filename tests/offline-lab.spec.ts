@@ -1,8 +1,12 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { build } from 'vite';
 
 const ready = (page: Page) => page.getByRole('status').filter({ hasText: /^Ready to use offline\./ });
 const problem = (page: Page) => page.getByText('Some files saved for offline use are missing or damaged.');
@@ -38,7 +42,7 @@ function changeCachedFile(page: Page, path: string, action: 'damage' | 'delete' 
 test('reopens the lab in an offline Chromium profile and recognizes a new local PDF', async ({
   playwright, baseURL,
 }, testInfo) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   if (!baseURL) throw new Error("The offline test requires a preview URL.");
   // Cache Storage nests deeply. A profile under the checkout can exceed the
   // Windows path limit, which makes every cache write fail.
@@ -62,10 +66,10 @@ test('reopens the lab in an offline Chromium profile and recognizes a new local 
     const page = await offline.newPage();
     await page.goto('/app');
     await expect(page.getByRole('heading', { name: 'PDF Reader Lab' })).toBeVisible();
-    await expect(ready(page)).toBeVisible();
+    await expect(ready(page)).toBeVisible({ timeout: 40_000 });
     // Checking needs no connection as long as every file is intact.
     await page.getByRole('button', { name: 'Check and repair' }).click();
-    await expect(ready(page)).toBeVisible();
+    await expect(ready(page)).toBeVisible({ timeout: 40_000 });
     await expect(page.evaluate(async () => {
       try {
         await fetch('/offline-network-probe', { cache: 'no-store' });
@@ -159,6 +163,8 @@ test('checks again on request and says what it replaced', async ({ page }) => {
   await changeCachedFile(page, 'eng.traineddata', 'damage');
   await page.getByRole('button', { name: 'Check and repair' }).click();
   await expect(ready(page)).toHaveText('Ready to use offline. One damaged file was replaced.', { timeout: 40_000 });
+  await page.getByRole('button', { name: 'Check and repair' }).click();
+  await expect(ready(page)).toHaveText('Ready to use offline. Every file was checked and none is damaged.', { timeout: 40_000 });
 });
 
 test('a lookup never uses a damaged cached file and gets a new copy when it can', async ({ page, context }) => {
@@ -189,4 +195,210 @@ test('a lookup never uses a damaged cached file and gets a new copy when it can'
   await retry.click();
   await expect(page.getByRole('heading', { name: 'river', level: 3, exact: true })).toBeVisible();
   expect(await changeCachedFile(page, shard, 'read')).toEqual(intact);
+});
+
+test.describe('after the app was updated', () => {
+  const titles = { old: 'PDF Reader Lab', next: 'PDF Reader Lab, next version' };
+  const updateNote = 'A new version of this app is saved too.';
+  let folder = '';
+  const builds = { old: '', next: '' };
+
+  /** Two real builds that differ in one source file. */
+  test.beforeAll(async () => {
+    test.setTimeout(180_000);
+    folder = await mkdtemp(join(tmpdir(), 'reader-versions-'));
+    const root = fileURLToPath(new URL('../apps/web', import.meta.url));
+    for (const version of ['old', 'next'] as const) {
+      builds[version] = join(folder, version);
+      await build({
+        root, logLevel: 'error',
+        build: { outDir: builds[version], emptyOutDir: true },
+        plugins: [{
+          name: 'version-title',
+          enforce: 'pre',
+          transform: (code: string, id: string) => (
+            id.replaceAll('\\', '/').endsWith('/src/main.tsx') ? code.replace(titles.old, titles[version]) : undefined
+          ),
+        }],
+      });
+    }
+  });
+
+  test.afterAll(async () => { await rm(folder, { recursive: true, force: true, maxRetries: 5 }); });
+
+  /** A web server whose content can be replaced and whose connection can be cut. */
+  async function startSite() {
+    const types: Record<string, string> = {
+      '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.pdf': 'application/pdf',
+    };
+    const site = {
+      version: 'old' as 'old' | 'next',
+      /** Answers this many more requests. */
+      remaining: Infinity,
+      served: [] as string[],
+      url: '',
+      stop: () => new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+    };
+    const server = createServer((request, response) => {
+      const { pathname } = new URL(request.url ?? '/', 'http://localhost');
+      // The browser may ask for the worker at any time, so it does not count.
+      if (pathname !== '/reader-lab-sw.js' && --site.remaining < 0) {
+        request.socket.destroy();
+        return;
+      }
+      const path = ['/', '/app'].includes(pathname) ? '/index.html' : pathname;
+      readFile(join(builds[site.version], path)).then((bytes) => {
+        if (pathname !== '/reader-lab-sw.js') site.served.push(pathname);
+        response.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream', 'cache-control': 'no-cache' }).end(bytes);
+      }, () => response.writeHead(404).end());
+    });
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    site.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/app`;
+    return site;
+  }
+
+  const title = (page: Page, version: keyof typeof titles) => page.getByRole('heading', { name: titles[version], level: 1, exact: true });
+  const savedVersions = (page: Page) => page.evaluate(async () => {
+    const names = (await caches.keys()).filter((name) => name.startsWith('reader-lab-'));
+    return Promise.all(names.map(async (name) => (await (await caches.open(name)).keys()).length));
+  });
+  const scripts = async (version: keyof typeof titles) => (await readdir(join(builds[version], 'assets'))).map((name) => `/assets/${name}`);
+
+  /** The browser takes a moment to notice that the last tab is gone. A tab opened before that keeps the old version. */
+  async function openNext(page: Page, url: string) {
+    await expect(async () => {
+      await page.goto('about:blank');
+      await page.waitForTimeout(500);
+      await page.goto(url);
+      await expect(title(page, 'next')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 20_000 });
+  }
+
+  async function saveSite(page: Page, url: string) {
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Save for offline use' }).click();
+    await expect(ready(page)).toBeVisible({ timeout: 40_000 });
+  }
+
+  test('each version keeps to its own files until every tab of the old one is closed', async ({ context, page }) => {
+    test.setTimeout(120_000);
+    const site = await startSite();
+    try {
+      await saveSite(page, site.url);
+      const [files] = await savedVersions(page);
+
+      site.version = 'next';
+      site.served = [];
+      await page.reload();
+      await expect(ready(page)).toContainText(updateNote, { timeout: 40_000 });
+      await expect(title(page, 'old')).toBeVisible();
+      expect(await savedVersions(page)).toEqual([files, files]);
+      // Only what the update changed was downloaded.
+      const unchanged = new Set(await scripts('old'));
+      expect(site.served.filter((path) => !path.startsWith('/assets/') || unchanged.has(path))).toEqual(['/index.html']);
+
+      // Parts loaded later belong to the old version too, although the server no longer has them.
+      const second = await context.newPage();
+      await second.goto(site.url);
+      await expect(title(second, 'old')).toBeVisible();
+      await page.close();
+      await second.getByRole('link', { name: 'Dictionary', exact: true }).click();
+      await expect(second.getByRole('heading', { name: 'Dictionary', level: 2 })).toBeVisible();
+      expect(site.served.filter((path) => path.includes('dictionary-panel') && unchanged.has(path))).toEqual([]);
+      expect(await savedVersions(second)).toEqual([files, files]);
+
+      await site.stop();
+      const third = await context.newPage();
+      await second.close();
+      await openNext(third, site.url);
+      await expect(ready(third)).toHaveText('Ready to use offline.');
+      await expect.poll(() => savedVersions(third)).toEqual([files]);
+      await third.goto(`${site.url}#reader`);
+      await third.getByRole('button', { name: 'Sample novel' }).click();
+      await expect(third.getByRole('group', { name: 'Book text' })).toContainText('Lamplighter');
+    } finally {
+      await site.stop();
+    }
+  });
+
+  test('an update that is cut off leaves the old version whole and continues later', async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const site = await startSite();
+    try {
+      await saveSite(page, site.url);
+      site.version = 'next';
+      site.served = [];
+      site.remaining = 2;
+      const failed = page.evaluate(async () => {
+        const registration = (await navigator.serviceWorker.getRegistration())!;
+        const worker = new Promise<ServiceWorker>((resolve) => {
+          registration.addEventListener('updatefound', () => resolve(registration.installing!), { once: true });
+        });
+        await registration.update();
+        const installing = await worker;
+        return new Promise<string>((resolve) => {
+          const look = () => { if (installing.state !== 'installing') resolve(installing.state); };
+          installing.addEventListener('statechange', look);
+          look();
+        });
+      });
+      expect(await failed).toBe('redundant');
+      const arrived = [...site.served];
+      expect(arrived).toHaveLength(2);
+
+      // Still without a connection, the old version starts and tells the truth.
+      await page.reload();
+      await expect(title(page, 'old')).toBeVisible();
+      await expect(ready(page)).toHaveText('Ready to use offline.');
+      await page.getByRole('link', { name: 'Storage', exact: true }).click();
+      await expect(page.getByLabel('Add a PDF')).toBeEnabled();
+
+      site.remaining = Infinity;
+      site.served = [];
+      await page.reload();
+      await expect(ready(page)).toContainText(updateNote, { timeout: 40_000 });
+      expect(site.served.filter((path) => arrived.includes(path))).toEqual([]);
+
+      await site.stop();
+      const next = await context.newPage();
+      await page.close();
+      await openNext(next, site.url);
+      await expect(ready(next)).toHaveText('Ready to use offline.');
+    } finally {
+      await site.stop();
+    }
+  });
+
+  test('an update downloads nothing for somebody who saved nothing', async ({ page }) => {
+    test.setTimeout(60_000);
+    const site = await startSite();
+    try {
+      await page.goto(site.url);
+      // A setup that lost its connection at once leaves a worker without any file.
+      await page.evaluate(async () => {
+        await navigator.serviceWorker.register('/reader-lab-sw.js', { updateViaCache: 'none' });
+        await navigator.serviceWorker.ready;
+      });
+      expect(await savedVersions(page)).toEqual([]);
+      site.version = 'next';
+      site.served = [];
+      expect(await page.evaluate(async () => {
+        const registration = (await navigator.serviceWorker.getRegistration())!;
+        await registration.update();
+        const worker = registration.installing ?? registration.waiting;
+        await new Promise<void>((resolve) => {
+          const look = () => { if (!worker || worker.state !== 'installing') resolve(); };
+          worker?.addEventListener('statechange', look);
+          look();
+        });
+        return Boolean(worker);
+      })).toBe(true);
+      expect(site.served).toEqual([]);
+    } finally {
+      await site.stop();
+    }
+  });
 });
