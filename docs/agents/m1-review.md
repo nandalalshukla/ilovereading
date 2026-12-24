@@ -58,3 +58,40 @@ Generators and probes are in the reviewer's scratch folder and are not part of t
 | U20 | Nit | Technical wording: "no PDF header", "lab assets", "raster images" |
 | U21 | Nit | Forced colours lose the spine and progress bar, and paper choices do nothing |
 | U22 | Nit | The PDF page label shows one page of a spread |
+
+## Round 2
+
+Two fresh reviewers checked commit `eb68bf1` with new documents. U1 to U22 are fixed except U3, U7 and U20, which are partly fixed. Q1, Q6, Q8, Q10 to Q12, Q18 and Q20 to Q23 are fixed. Q2 to Q5, Q7, Q9, Q13, Q14, Q17 and Q19 are partly fixed, with the remainder below.
+
+| ID | Severity | Finding |
+| --- | --- | --- |
+| R1 | Blocker | Pictures over 16 megapixels vanish with no warning, so a 600 dpi scan opens as an empty book and a blank original page (`maxImageSize`) |
+| R2 | Blocker | JPEG 2000 and corrupt JPEG pictures leave a hole with no warning, in the original view too (`useWasm: false`, no decoder files). JBIG2 is suspected |
+| R3 | Blocker | A CV, weekly plan, A/B over C/D answers and two-row OLD/NEW clauses are read in the wrong order with no warning (`pairRows`, `isColumn`) |
+| R4 | Blocker, regression | Two-column exercises, short items and one page of three-column prose are read across (`cellStarts`, `hasInnerCells`). The previous engine read them correctly |
+| R5 | Blocker | Charts on a frame or tint and full-page vector maps are dropped as decoration |
+| R6 | Blocker | After a page of more than 4 MB, damage on later pages is not checked and not reported |
+| R7 | Blocker | Roman poem numbers are removed as page numbers, and the note does not quote them |
+| R8 | Should fix | After an app update the status says ready while the new cache is incomplete, and the next offline start fails |
+| R9 | Should fix | Low-confidence OCR noise replaces signatures, ticked boxes and handwriting on scans |
+| R10 | Should fix | Yes/No boxes are separated from their questions. A single bullet becomes a picture |
+| R11 | Should fix, regression | The damage check takes 28 s on 200 pages that share a 3.6 MB logo |
+| R12 | Should fix | "Page 3 of 12" stays in the text. The branch that removes it cannot run |
+| R13 | Should fix | Cancel while opening a book leaves the PDF worker running |
+| R14 | Should fix | Repairing a stored file keeps the text extracted from the damaged copy |
+| R15 | Should fix | Arrow keys do nothing after returning to the Reader |
+| R16 | Should fix | Several rules can be removed without any unit test failing |
+| R17 | Nit | Korean words gain a space at line joins, Arabic heh and Hebrew brackets come out wrong, adjacent names with initials become a list |
+| N1 | Should fix | Tick boxes and inline fractions take a row of their own, can land on another page than their text, and are announced as "Figure" |
+| N2 | Should fix | The focus ring on the book is painted over in narrow or short windows |
+| N3 | Should fix | A damaged page or missing form entry is not marked at the place where it is missing |
+| N4 | Should fix | Storage says text was saved for all pages of a damaged file |
+| N6 | Should fix | At 400% zoom a page holds one line |
+| N7 | Should fix | Struck-out text is not exposed to assistive technology |
+| N8 | Nit | Entries with a gap or a new page above them look like continued paragraphs |
+| N9 | Nit | The reason given for photographs is the one meant for tables |
+| N10 | Nit | "Check and repair" gives no result when all is well. A missing sample offline suggests trying another file |
+| N11 | Nit | The original-page dialog starts on a button that does nothing |
+| N12 | Nit | The menu wraps in WebKit at 360 px |
+
+R15 was also reported as N5.
