@@ -11,6 +11,10 @@ const warningText: Record<PageWarning, string> = {
   'ocr-failed': 'Text recognition did not work',
   'uncertain-order': 'The text may be in the wrong order',
   'possible-garbled-text': 'Some characters may be wrong',
+  'annotations-not-in-text': 'Form entries, comments or stamps are only on the original page',
+  'page-damaged': 'This part of the file is damaged, so content may be missing',
+  'meaning-marks-lost': 'Crossed-out words, fractions or similar marks may read differently here',
+  'graphics-omitted': 'A picture or drawing is only on the original page',
 };
 
 const excludedText = {

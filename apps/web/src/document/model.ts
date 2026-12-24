@@ -35,6 +35,8 @@ export type SourcePage = {
   /** Unrotated crop box size in PDF points. */
   width: number;
   height: number;
+  /** The page's /Rotate entry, clockwise. A hint for which way its text reads. */
+  rotation?: 0 | 90 | 180 | 270;
   runs: TextRun[];
   graphics: GraphicRegion[];
   warnings: PageWarning[];
@@ -48,10 +50,21 @@ export type PageWarning =
   | 'ocr-required'
   | 'ocr-failed'
   | 'uncertain-order'
+  /** Form fields, comments or stamps are visible on the page and are not in the text. */
+  | 'annotations-not-in-text'
+  /** The page has content that could not be decoded, so it may look blank. */
+  | 'page-damaged'
+  /** A strike-through, fraction or similar mark changes the meaning and is not in the text. */
+  | 'meaning-marks-lost'
+  /** A picture or drawing with possible meaning is not shown. */
+  | 'graphics-omitted'
   | 'possible-garbled-text';
 
 /** Maps UTF-16 offsets [start, end) of a block's text to a place on the source page. */
 export type SourceSpan = { pageIndex: number; bbox: NormBox; start: number; end: number };
+
+/** Inline styling that carries meaning, over UTF-16 offsets [start, end) of the block text. */
+export type InlineStyle = { start: number; end: number; kind: 'superscript' | 'subscript' | 'strike' };
 
 type BlockBase = {
   /** Stable within a revision and deterministic for identical input. */
@@ -62,7 +75,7 @@ type BlockBase = {
   confidence: number | null;
 };
 
-export type TextBlock = BlockBase & (
+export type TextBlock = BlockBase & { styles?: InlineStyle[] } & (
   | { type: 'heading'; level: 1 | 2 | 3; text: string }
   | { type: 'paragraph'; text: string }
   | { type: 'listItem'; text: string }
@@ -87,6 +100,8 @@ export type PageCoverage = {
   inRegions: number;
   /** Repeated running headers, footers and page numbers, with their text retained. */
   excluded: { text: string; bbox: NormBox; reason: 'running-header' | 'running-footer' | 'page-number' }[];
+  /** Drawing left out of the text. Anything that may carry meaning also sets a warning. */
+  omittedGraphics?: { bbox: NormBox; reason: 'decoration' | 'bullet' | 'text-background' | 'unplaced' }[];
   warnings: PageWarning[];
 };
 
