@@ -57,7 +57,7 @@ describe('text', () => {
   test('positions are fractions of the crop box from its top-left corner', async () => {
     const { width, height, runs } = await extract({ items: [{ str: 'Hello', x: 140, y: 550, width: 40 }] });
     expect([width, height]).toEqual([400, 600]);
-    const expected = [0.1, 93 / 600, 0.2, 103 / 600];
+    const expected = [0.1, 92 / 600, 0.2, 102 / 600];
     runs[0]!.bbox.forEach((value, index) => expect(value).toBeCloseTo(expected[index]!, 9));
     expect(runs[0]).toMatchObject({ fontSize: 10 / 600, fontName: 'Example-Bold', bold: true, origin: 'digital' });
   });
@@ -222,6 +222,13 @@ describe('marks in lines of text', () => {
     expect(marks).toHaveLength(3);
     expect(marks[0]).toBe(marks[2]);
     expect(marks[1]).not.toBe(marks[0]);
+  });
+
+  test('a line right above a letter becomes its bar', async () => {
+    const { items, operators } = line('Let A be true');
+    const { runs, graphics, warnings } = await extract({ items, operators: [...operators, rectangle(140, 608, 145, 608.5)] });
+    expect(runs.map(({ text }) => text).join('')).toContain('A\u0305');
+    expect([graphics, warnings]).toEqual([[], []]);
   });
 
   test('letters of one width show a typewriter face without a name', async () => {

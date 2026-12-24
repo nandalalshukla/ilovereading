@@ -3,7 +3,7 @@ import {
   areaOf, centerInside, heightOf, median, middleOf, overlap, union, unionAll, widthOf,
 } from './geometry.ts';
 import type { Box } from './geometry.ts';
-import { isRightToLeft, joinLines, joinsWithoutSpace, mirrorBrackets } from './text.ts';
+import { isRightToLeft, joinLines, joinsWithoutSpace, listMarker, mirrorBrackets } from './text.ts';
 
 /** One source run placed in the page's reading frame. */
 export type Piece = {
@@ -32,13 +32,21 @@ export type Region = {
   /** Text of the picture when its pieces alone would not tell it. */
   label?: string;
   loss?: NonNullable<RegionBlock['loss']>;
+  /** Lines of a paragraph that are shown as a picture, so the text around it does not go on past it. */
+  isText?: true;
 };
 
 /** Neighbouring pieces on one line without a wide gap, and the small pictures between them. */
 export type Segment = { pieces: Piece[]; box: Box; size: number; inline?: Region[] };
 export type Row = { segments: Segment[]; box: Box; size: number; text: string; bold: boolean };
 
-export type Element = { box: Box; segment: Segment } | { box: Box; region: Region };
+export type RegionElement = {
+  box: Box;
+  region: Region;
+  /** The lines below a picture that go where it goes. */
+  caption?: Segment[];
+};
+export type Element = { box: Box; segment: Segment } | RegionElement;
 export type Leaf = {
   elements: Element[];
   /** One cell of rows that are read across. It neither continues nor is continued. */
@@ -73,13 +81,19 @@ export function piecesText(pieces: readonly Piece[]) {
   return text.trim();
 }
 
+/** The width of an ordinary small letter, which tells the size of recognized words better than their height. */
+export function letterWidth(words: readonly Piece[]) {
+  const letters = words.reduce((total, { text }) => total + Array.from(text.trim()).reduce((sum, letter) =>
+    sum + (/[ijlftr.,:;'’|!]/.test(letter) ? 0.6 : /[\p{Lu}mw—]/u.test(letter) ? 1.45 : 1), 0), 0);
+  return { letters, width: words.reduce((total, { box }) => total + widthOf(box), 0) / Math.max(1, letters) };
+}
+
+/** The largest type that a good part of the text is set in, because raised numbers can be longer than their word. */
 function sizeOf(pieces: readonly Piece[]) {
-  let best = pieces[0]!;
-  for (const piece of pieces) if (piece.text.trim().length > best.text.trim().length) best = piece;
-  return pieces.length > 2 && pieces.every(({ run }) => run.origin === 'ocr')
-    // Word boxes vary with ascenders and descenders, so one word is a poor sample.
-    ? median(pieces.map((piece) => piece.size))
-    : best.size;
+  const lengths = new Map<number, number>();
+  for (const { size, text } of pieces) lengths.set(size, (lengths.get(size) ?? 0) + text.trim().length);
+  const most = Math.max(...lengths.values());
+  return Math.max(...[...lengths].filter(([, length]) => length >= most * 0.3).map(([size]) => size));
 }
 
 /**
@@ -112,33 +126,182 @@ function findColumnStarts(sorted: readonly Piece[]) {
   return starts;
 }
 
+/** A sentence space of an old book, in units of the type size. */
+const widestSpace = 3;
+/** Fewer lines that leave the same gap are a chance. */
+const linesOfGutter = 3;
+/** What a gutter as narrow as a space needs to be told from one, in units of the type size and in lines. */
+const narrowestGutter = 0.4;
+const linesOfNarrowGutter = 6;
+
 /**
- * Words of a justified line can stand further apart than columns. The file draws them one after
- * the other with equal gaps between words of unequal width, which the cells of a table never have.
+ * Tells whether the wide white space between two neighbours of one line is only a space. It is
+ * one when the file, or the recognition, goes on there and the lines around do not leave the same
+ * strip free. A gutter shows in several lines, or where they begin at the same edge.
  */
-function findStretchedWords(pieces: readonly Piece[]) {
-  const words = pieces.filter(({ text }) => text.trim()).sort((a, b) => a.order - b.order);
-  const gapBefore = (index: number) => {
-    const [before, piece] = [words[index - 1], words[index]];
-    if (!before || !piece || !verticallyAligned(before.box, piece.box) || Math.abs(before.size - piece.size) > piece.size * 0.1) return null;
-    const gap = piece.box[0] - before.box[2];
-    return gap > 0 && gap < piece.size * 3 ? gap : null;
+function makeSpaceJudge(pieces: readonly Piece[]) {
+  const printed = pieces.filter(({ text, duplicate }) => text.trim() && !duplicate).sort((a, b) => a.order - b.order);
+  const rank = new Map(printed.map((piece, index) => [piece, index]));
+  const byHeight = [...printed].sort((a, b) => middleOf(a.box) - middleOf(b.box));
+  const heights = byHeight.map(({ box }) => middleOf(box));
+  const indexAt = (y: number) => {
+    let [low, high] = [0, heights.length];
+    while (low < high) {
+      const half = (low + high) >> 1;
+      if (heights[half]! < y) low = half + 1;
+      else high = half;
+    }
+    return low;
   };
-  const stretched = new Set<Piece>();
-  for (let from = 1; from < words.length;) {
-    const gap = gapBefore(from);
-    // Boxes around recognized words are a pixel or two off.
-    const tolerance = words[from]!.size * (words[from]!.drawn === undefined ? 0.15 : 0.03);
-    let to = from + 1;
-    if (gap !== null) for (let next = gapBefore(to); next !== null && Math.abs(next - gap) < tolerance; next = gapBefore(to)) to += 1;
-    const line = words.slice(from - 1, to);
+
+  const lineAt = (y: number, size: number) => byHeight.slice(indexAt(y - size * 0.45), indexAt(y + size * 0.45));
+  /** How many lines above or below leave the strip free, and whether they lie between lines of one paragraph. */
+  const followStrip = (from: Box, size: number, gap: readonly [number, number], step: 1 | -1) => {
+    let [left, right] = gap;
+    let count = 0;
+    let inText = false;
+    const endOf = (line: readonly Piece[]) => Math.max(...line.map(({ box }) => box[2]));
+    const end = endOf(lineAt(middleOf(from), size));
+    let y = middleOf(from);
+    for (let steps = 0; steps < 8 && count < linesOfGutter - 1; steps += 1) {
+      const nearest = step > 0 ? byHeight[indexAt(y + size * 0.6)] : byHeight[indexAt(y - size * 0.6) - 1];
+      if (!nearest || Math.abs(middleOf(nearest.box) - y) > size * 3.2) break;
+      const isClose = Math.abs(middleOf(nearest.box) - y) < size * 2;
+      y = middleOf(nearest.box);
+      const line = lineAt(y, size);
+      const center = (left + right) / 2;
+      const before = line.filter(({ box }) => box[2] <= center);
+      const after = line.filter(({ box }) => box[0] >= center);
+      const start = Math.min(...after.map(({ box }) => box[0]));
+      const [nextLeft, nextRight] = [Math.max(left, ...before.map(({ box }) => box[2])), Math.min(right, start)];
+      if (before.length + after.length < line.length || nextRight - nextLeft < size * 0.6) {
+        inText = isClose && Math.abs(endOf(line) - end) < size * 0.4;
+        break;
+      }
+      if (before.length > 0 && after.length > 0) {
+        [left, right] = [nextLeft, nextRight];
+        count += 1;
+      } else if (after.length > 0 && Math.abs(start - gap[1]) < size * 0.3) count += 1;
+    }
+    return { count, inText };
+  };
+
+  const gapBefore = (piece: Piece | undefined, before: Piece | undefined) => {
+    if (!before || !piece || !verticallyAligned(before.box, piece.box) || Math.abs(before.size - piece.size) > piece.size * 0.1) return null;
+    return piece.box[0] - before.box[2];
+  };
+  /** Words stretched to the margin have equal gaps although their widths differ, which cells of a table never have. */
+  const isStretched = (from: number, gap: number, size: number) => {
+    const tolerance = size * (printed[from]!.drawn === undefined ? 0.15 : 0.03);
+    const isAlike = (index: number) => Math.abs((gapBefore(printed[index], printed[index - 1]) ?? NaN) - gap) < tolerance;
+    let [first, last] = [from, from];
+    while (isAlike(first - 1)) first -= 1;
+    while (isAlike(last + 1)) last += 1;
+    const line = printed.slice(first - 1, last + 1);
     const widths = line.map(({ box }) => widthOf(box));
-    if (to - from >= 2 && gap! + tolerance > words[from]!.size * wideGap && line.filter(({ text }) => /\p{L}/u.test(text)).length >= line.length * 0.6 &&
-      Math.max(...widths) > Math.min(...widths) * 1.3) for (const piece of line.slice(1)) stretched.add(piece);
+    return line.length >= 3 && line.filter(({ text }) => /\p{L}/u.test(text)).length >= line.length * 0.6 && Math.max(...widths) > Math.min(...widths) * 1.3;
+  };
+
+  const isNext = (before: Piece, after: Piece) => Math.abs((rank.get(after) ?? NaN) - (rank.get(before) ?? NaN)) === 1;
+  const isSpace = (before: Piece, after: Piece) => {
+    const size = Math.min(before.size, after.size);
+    const gap = after.box[0] - before.box[2];
+    const at = rank.get(after)!;
+    if (gap > size * widestSpace) return false;
+    // Some files draw all bullets after the text of the page.
+    if (/^[•◦▪▸‣●○■□]$/.test(before.text.trim())) return true;
+    if (!isNext(before, after)) return false;
+    if (listMarker.test(before.text.trim()) || (at > rank.get(before)! && isStretched(at, gap, size))) return true;
+    const strip = [before.box[2], after.box[0]] as const;
+    const [above, below] = [followStrip(before.box, size, strip, -1), followStrip(before.box, size, strip, 1)];
+    return above.count + below.count < linesOfGutter - 1 || (above.inText && below.inText);
+  };
+
+  /** How far the last words of a line reach back to the left without a wide gap. */
+  const widthAtEnd = (line: readonly Piece[], size: number) => {
+    const end = Math.max(...line.map(({ box }) => box[2]));
+    let from = end;
+    for (const { box } of [...line].sort((a, b) => b.box[2] - a.box[2])) {
+      if (from - box[2] > size) break;
+      from = Math.min(from, box[0]);
+    }
+    return end - from;
+  };
+  /**
+   * Whether a gap no wider than a space parts two columns. The recognition may have read across
+   * them, but no words of one text leave the same strip free and begin at its edge in so many lines.
+   */
+  const isGutter = (before: Piece, after: Piece) => {
+    const size = Math.min(before.size, after.size);
+    let [left, right] = [before.box[2], after.box[0]];
+    // In other files, the order in which the text was drawn shows where columns begin.
+    if (before.run.origin !== 'ocr' || after.run.origin !== 'ocr' || right - left < size * narrowestGutter || listMarker.test(before.text.trim())) return false;
+    /** Where the lines right of the gap begin. The first line of a paragraph can be indented. */
+    const edges = [right];
+    let broken = 0;
+    const isFound = () => {
+      const edge = Math.min(...edges);
+      return edges.filter((start) => start - edge < size * 0.3).length >= linesOfNarrowGutter + broken * 2;
+    };
+    for (const step of [-1, 1]) {
+      let y = middleOf(before.box);
+      for (let steps = 0; steps < 16 && !isFound(); steps += 1) {
+        const nearest = step > 0 ? byHeight[indexAt(y + size * 0.6)] : byHeight[indexAt(y - size * 0.6) - 1];
+        if (!nearest || Math.abs(middleOf(nearest.box) - y) > size * 3.2) break;
+        y = middleOf(nearest.box);
+        const line = lineAt(y, size);
+        // Of the white space left so far, the widest part that this line leaves free as well.
+        let [end, next] = [left, left];
+        let reach = left;
+        for (const start of [...line.filter(({ box }) => box[2] > left && box[0] < right).sort((a, b) => a.box[0] - b.box[0]).map(({ box }) => box), null]) {
+          const free = Math.min(right, start?.[0] ?? right);
+          if (free - reach > next - end) [end, next] = [reach, free];
+          reach = Math.max(reach, start?.[2] ?? right);
+        }
+        if (next - end < size * narrowestGutter) {
+          // Recognition can put the end of one column and the start of the next into one word.
+          broken += 1;
+          if (broken > 2) break;
+          continue;
+        }
+        const ends = line.filter(({ box }) => box[2] <= end + 0.01);
+        const start = Math.min(...line.filter(({ box }) => box[0] >= next - 0.01).map(({ box }) => box[0]));
+        if (start - end < size * 4 && widthAtEnd(ends, size) >= size * 6) {
+          [left, right] = [end, next];
+          edges.push(start);
+        }
+      }
+    }
+    return isFound();
+  };
+  return { isNext, isSpace, isGutter };
+}
+
+/** Small type that touches the word it belongs to, however far it is raised or lowered. */
+const isAttached = (a: Piece, b: Piece) => Math.min(a.size, b.size) < Math.max(a.size, b.size) * 0.8 &&
+  Math.abs(b.box[0] - a.box[2]) < Math.max(a.size, b.size) * 0.2 &&
+  overlap(a.box[1], a.box[3], b.box[1], b.box[3]) > Math.min(heightOf(a.box), heightOf(b.box)) * 0.2;
+
+/** Small type above and below the same place, such as both bounds of a value. */
+const isStacked = (a: Piece, b: Piece) => Math.abs(a.box[3] - b.box[3]) > Math.min(a.size, b.size) * 0.3 &&
+  a.run.origin === 'digital' && b.run.origin === 'digital';
+
+/** Puts what stands raised before what stands lowered at the same place. */
+function orderScripts(segment: Segment) {
+  const main = segment.pieces.filter(({ size }) => size >= segment.size * 0.95);
+  const base = median(main.map(({ box }) => box[3]));
+  const levelOf = ({ box, size }: Piece) => size > segment.size * 0.85 ? 0 : Math.sign(Math.round((box[3] - base) / segment.size * 5));
+  for (let from = 0; from < segment.pieces.length; from += 1) {
+    let to = from;
+    while (segment.pieces[to] && levelOf(segment.pieces[to]!) !== 0) to += 1;
+    if (to - from < 2) continue;
+    segment.pieces.splice(from, to - from, ...segment.pieces.slice(from, to).sort((a, b) => levelOf(a) - levelOf(b)));
     from = to;
   }
-  return stretched;
 }
+
+/** A page is put into lines several times, first with all of its text, which shows its gutters best. */
+const knownGutters = new WeakMap<Piece, Map<Piece, boolean>>();
 
 export function toSegments(pieces: readonly Piece[]): Segment[] {
   const bucketSize = 12;
@@ -146,7 +309,7 @@ export function toSegments(pieces: readonly Piece[]): Segment[] {
   const segments: Segment[] = [];
   const sorted = [...pieces].sort((a, b) => a.box[0] - b.box[0] || a.box[1] - b.box[1]);
   const columnStarts = findColumnStarts(sorted);
-  const stretched = findStretchedWords(sorted);
+  const { isNext, isSpace, isGutter } = makeSpaceJudge(sorted);
   for (const piece of sorted) {
     let best: Segment | undefined;
     let bestGap = Infinity;
@@ -154,18 +317,31 @@ export function toSegments(pieces: readonly Piece[]): Segment[] {
     const to = Math.floor(piece.box[3] / bucketSize);
     for (let bucket = from; bucket <= to; bucket += 1) {
       for (const segment of buckets.get(bucket) ?? []) {
-        const last = segment.pieces.at(-1)!;
-        const small = Math.min(last.size, piece.size);
-        if (Math.max(last.size, piece.size) > small * 2 || !verticallyAligned(last.box, piece.box)) continue;
-        if (last.text.trim() === piece.text.trim() && Math.abs(last.box[0] - piece.box[0]) < small * 0.2 &&
-          Math.abs(last.box[1] - piece.box[1]) < small * 0.2) {
+        const near = segment.pieces.slice(-6).filter((other) => (verticallyAligned(other.box, piece.box) || isAttached(other, piece)) &&
+          Math.max(other.size, piece.size) <= Math.min(other.size, piece.size) * 2);
+        const last = near.reduce<Piece | undefined>((a, b) => a && a.box[2] >= b.box[2] ? a : b, undefined);
+        if (!last) continue;
+        // After a raised number, the line goes on in the size it had before.
+        const goesOn = near.some((other) => Math.abs(other.size - piece.size) < piece.size * 0.1);
+        const small = goesOn ? piece.size : Math.min(last.size, piece.size);
+        if (near.some((other) => other.text.trim() === piece.text.trim() && Math.abs(other.box[0] - piece.box[0]) < small * 0.2 &&
+          Math.abs(other.box[1] - piece.box[1]) < small * 0.2)) {
           piece.duplicate = true;
           best = segment;
           bestGap = -Infinity;
           continue;
         }
         const gap = piece.box[0] - last.box[2];
-        if (gap < -small * 0.5 || gap > small * (stretched.has(piece) ? 3 : wideGap) || gap > small * (columnStarts.get(piece) ?? Infinity) || Math.abs(gap) >= bestGap) continue;
+        // Recognition reads the words of a line one after the other, so any others are a line beside it.
+        const usual = piece.run.origin === 'ocr' && last.run.origin === 'ocr' && !isNext(last, piece) ? 0.3 : wideGap;
+        // The items of a list also begin at one edge, but behind their bullets.
+        const columnGap = listMarker.test(last.text.trim()) ? undefined : columnStarts.get(piece);
+        const reach = small * Math.min(usual, columnGap ?? Infinity);
+        if ((gap < -small * 0.5 && !isStacked(last, piece)) || Math.abs(gap) >= bestGap || (gap > reach && (columnGap !== undefined || !isSpace(last, piece)))) continue;
+        let gutters = knownGutters.get(piece);
+        if (!gutters) knownGutters.set(piece, gutters = new Map());
+        if (!gutters.has(last)) gutters.set(last, isGutter(last, piece));
+        if (gutters.get(last)) continue;
         best = segment;
         bestGap = Math.abs(gap);
       }
@@ -183,7 +359,10 @@ export function toSegments(pieces: readonly Piece[]): Segment[] {
       else if (!known.includes(best)) known.push(best);
     }
   }
-  for (const segment of segments) segment.size = sizeOf(segment.pieces);
+  for (const segment of segments) {
+    segment.size = sizeOf(segment.pieces);
+    orderScripts(segment);
+  }
   return segments;
 }
 
@@ -223,7 +402,10 @@ export function toRows(segments: readonly Segment[]): Row[] {
   });
 }
 
-export const isRegion = (element: Element): element is { box: Box; region: Region } => 'region' in element;
+export const isRegion = (element: Element): element is RegionElement => 'region' in element;
+export const elementPieces = (element: Element) => isRegion(element)
+  ? [...element.region.pieces, ...(element.caption ?? []).flatMap(piecesOf)]
+  : piecesOf(element.segment);
 export const segmentText = (segment: Segment) => piecesText(segment.pieces);
 /** Everything a segment holds, for when it becomes part of a picture. */
 export const piecesOf = ({ pieces, inline = [] }: Segment) => [...pieces, ...inline.flatMap((region) => region.pieces)];
@@ -249,6 +431,16 @@ export function isProse(rows: readonly Row[]) {
   const total = rows.reduce((sum, row) => sum + row.text.length, 0);
   const long = rows.filter((row) => row.segments.length === 1 && row.text.split(' ').length >= 5);
   return long.length >= 3 && !isTabular(rows) && long.reduce((sum, row) => sum + row.text.length, 0) >= total * 0.6;
+}
+
+/**
+ * Lines of text that go on from one to the next, also where several columns stand side by side.
+ * A table or a drawing holds names, numbers and phrases of their own.
+ */
+export function goesOnAsText(rows: readonly Row[]) {
+  const lines = rows.flatMap(({ segments }) => segments.map(segmentText)).filter((text) => /\p{L}/u.test(text));
+  const later = lines.filter((text) => /^\p{Ll}/u.test(text) && text.length >= 12);
+  return lines.length >= 12 && later.length >= lines.length * 0.35 && later.reduce((total, { length }) => total + length, 0) >= later.length * 20;
 }
 
 export function takeInside<T extends { box: Box }>(items: readonly T[], box: Box, margin = 2) {

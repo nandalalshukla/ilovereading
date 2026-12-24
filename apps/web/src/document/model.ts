@@ -28,6 +28,8 @@ export type TextRun = {
   confidence?: number;
   /** A line is drawn through exactly this text. */
   struck?: true;
+  /** Degrees that text of the file is turned clockwise on the unrotated page. Absent for upright and for recognized text. */
+  angle?: number;
 };
 
 export type GraphicKind = 'image' | 'vector';
@@ -87,6 +89,8 @@ export type PageWarning =
   | 'meaning-marks-lost'
   /** A picture or drawing with possible meaning is not shown. */
   | 'graphics-omitted'
+  /** Much running text of the page is only in a picture. */
+  | 'prose-in-picture'
   | 'possible-garbled-text';
 
 /** Maps UTF-16 offsets [start, end) of a block's text to a place on the source page. */

@@ -21,6 +21,7 @@ const warningText: Record<PageWarning, string> = {
   'page-damaged': 'This part of the file is damaged, so content may be missing',
   'damage-unchecked': 'This part of the file could not be checked for damage, so something may be missing',
   'meaning-marks-lost': 'Crossed-out words, fractions or similar marks may read differently here',
+  'prose-in-picture': 'A long piece of text is only shown as a picture',
   'graphics-omitted': 'A picture or drawing is only on the original page',
 };
 

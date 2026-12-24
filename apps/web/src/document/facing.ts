@@ -115,6 +115,30 @@ function pairStarts(left: Side, right: Side, usual: number, all: boolean): Pair[
   });
 }
 
+/**
+ * Rows of a list of terms. A long term stands alone above its text, several terms can share one
+ * text, and the page can begin with the rest of a text whose term is on the page before. Null when
+ * a term does not stand where a text begins.
+ */
+function pairLabels(left: Side, right: Side, usual: number): Pair[] | null {
+  const pairs: Pair[] = [];
+  let first: number | undefined;
+  for (const [position, start] of left.starts.entries()) {
+    const line = left.lines[start]!;
+    const next = left.lines[left.starts[position + 1] ?? Infinity];
+    const below = right.lines.findIndex(({ box }) => middleOf(box) > middleOf(line.box) - usual * 0.35);
+    const distance = below < 0 ? Infinity : middleOf(right.lines[below]!.box) - middleOf(line.box);
+    first ??= start;
+    const isLevel = distance < usual * 0.35;
+    const opensText = right.starts.includes(below) ? isLevel || distance > usual * 0.65 : isLevel && pairs.length > 0;
+    if (opensText && distance < usual * 1.6 && (!next || distance < middleOf(next.box) - middleOf(line.box) - usual * 0.35)) {
+      pairs.push({ left: first, right: below });
+      first = undefined;
+    } else if (!next || isSpaced(next, line, usual)) return null;
+  }
+  return pairs;
+}
+
 type Numbered = { value: number; style: string };
 
 function numberOf(text: string): Numbered | null {
@@ -255,12 +279,14 @@ export function readFacing(leftLines: readonly Line[], rightLines: readonly Line
   const isLabel = isLabelSide(left, right);
   const strict = pairStarts(left, right, usual, false);
   // The text beside a label may show no other sign that an entry begins.
-  const pairs = isLabel ? pairStarts(left, right, usual, true) : strict;
+  const labels = isLabel ? pairLabels(left, right, usual) : null;
+  const pairs = labels ?? (isLabel ? pairStarts(left, right, usual, true) : strict);
   const rightPairs = pairStarts(right, left, usual, false);
-  const startsTogether = pairs.length >= 2 && pairs.length === left.starts.length;
+  const startsTogether = (pairs.length >= 2 || (labels?.length === 1 && labels[0]!.right > 0)) && (labels !== null || pairs.length === left.starts.length);
   const answersTogether = rightPairs.length >= 2 && rightPairs.length === right.starts.length;
   const rowPairs = startsTogether ? pairs : answersTogether ? rightPairs.map((pair) => ({ left: pair.right, right: pair.left })) : [];
   const tops = rowPairs.map((pair) => Math.min(left.lines[pair.left]!.box[1], right.lines[pair.right]!.box[1]));
+  if (labels && labels[0]!.right > 0) tops.unshift(right.lines[0]!.box[1]);
 
   const gapAbove = ({ lines }: Side, index: number) => lines[index]!.box[1] - lines[index - 1]!.box[3];
   const waits = (list: readonly Pair[]) => list.filter((pair) => pair.left > 0 && pair.right > 0 &&
@@ -279,7 +305,7 @@ export function readFacing(leftLines: readonly Line[], rightLines: readonly Line
   const broken = rowPairs.filter((pair) => goesOnAt(left, pair.left, edges[0], leftUsual) || goesOnAt(right, pair.right, edges[1], rightUsual)).length;
   if (broken >= 2 && broken >= rowPairs.length * 0.25 && numbers !== 'across') return { read: 'columns', proven: goesDown };
   const goesAcross = numbers === 'across' || (hasTallCells && waits(rowPairs) > 0) || repeatsOpenings(left, right, rowPairs) ||
-    (startsTogether && isLabel && (hasHoles(left, right, usual) || left.lines.every(isKey))) ||
+    (startsTogether && isLabel && ((labels && labels[0]!.right > 0) || hasHoles(left, right, usual) || left.lines.every(isKey))) ||
     isDrawnInRows(left, right, rowPairs);
   if (goesAcross && numbers !== 'across' && !repeatsOpenings(left, right, rowPairs)) {
     const through = readThrough(left, right, rowPairs, 'left', leftUsual) ?? readThrough(right, left, rowPairs, 'right', rightUsual);

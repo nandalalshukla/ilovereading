@@ -12,10 +12,18 @@ export const maxTextRuns = 20_000;
 export const maxTextUnits = 400_000;
 
 type Box = readonly [number, number, number, number];
-type FontMetrics = { ascent: number; descent: number; vertical?: boolean };
+type FontMetrics = { vertical?: boolean };
 type FontTraits = { name: string | undefined; bold: boolean; italic: boolean };
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
+
+/**
+ * How far type reaches above and below its baseline, in units of its size. The values that fonts
+ * state are often wrong, and words of one line would then seem to stand at different heights.
+ */
+const [ascent, descent] = [0.8, -0.2];
+/** No capital is wider than this. A font of large initials states a smaller size than it draws. */
+const widestCapital = 1.3;
 
 const fontTimeout = 5_000;
 
@@ -69,7 +77,7 @@ function readFont(page: PDFPageProxy, id: string): FontTraits {
   const fontName = typeof name === 'string' ? name.replace(/^[A-Z]{6}\+/, '') : undefined;
   return {
     name: fontName,
-    bold: bold === true || black === true || /bold|black|heavy|demi|^CMBX|^CMB\d/i.test(fontName ?? ''),
+    bold: bold === true || black === true || /bold|black|heavy|demi|[a-z]-Medi(?:Ital)?$|^CMBX|^CMB\d|^SFBX|LibertineT[BZ]I?$|-Bd/i.test(fontName ?? ''),
     italic: italic === true || /ital|obliq|slanted|^CMTI|^CMSL/i.test(fontName ?? ''),
   };
 }
@@ -157,9 +165,8 @@ async function readRuns(page: PDFPageProxy, crop: Box, fixedWidthFonts: Readonly
         if (![along, up, e, f, item.width, item.height].every(Number.isFinite) || along === 0 || up === 0) continue;
 
         const style = styles.get(item.fontName);
-        const size = item.height || up;
-        const ascent = style && style.ascent > 0 && style.ascent < 1.5 ? style.ascent : 0.8;
-        const descent = style && style.descent < 0 && style.descent > -1 ? style.descent : -0.2;
+        const stated = item.height || up;
+        const size = /^\p{Lu}\s*$/u.test(item.str) && item.width > stated * widestCapital ? item.width / 0.8 : stated;
         const [ux, uy] = [a / along, b / along];
         const [vx, vy] = [c / up, d / up];
         // Vertical writing advances down the page from the top centre of the first glyph.
@@ -182,6 +189,8 @@ async function readRuns(page: PDFPageProxy, crop: Box, fixedWidthFonts: Readonly
         // Whole lines are ambiguous about direction once sideways or upside down.
         // Words in sequence let reconstruction recover it from geometry alone.
         const upright = !vertical && uy === 0 && ux > 0;
+        // Vertical writing reads like lines that are turned to run down the page.
+        const angle = vertical ? 90 : (360 - Math.round(Math.atan2(uy, ux) * 180 / Math.PI)) % 360;
         const pieces = upright || vertical ? [item.str] : splitWords(item.str);
         let offset = item.str.length - item.str.trimStart().length;
         if (upright || vertical) offset = 0;
@@ -204,6 +213,7 @@ async function readRuns(page: PDFPageProxy, crop: Box, fixedWidthFonts: Readonly
             ...(font.bold ? { bold: true } : {}),
             ...(font.italic ? { italic: true } : {}),
             ...(fixedWidthFonts.has(item.fontName) ? { monospaced: true as const } : {}),
+            ...(angle === 0 ? {} : { angle }),
           });
         }
         if (truncated) break;
@@ -280,6 +290,7 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
     const line = new LineMarks(runs, glyphs, crop);
     line.strikeThrough(vectors);
     const marks = line.findMarks(images, vectors);
+    line.overline(vectors);
     runs = line.runs;
     const unused = (shapes: Painted['images']) => shapes.filter((shape) => !line.used.has(shape));
     const found = extractGraphics({ images: unused(images), vectors: unused(vectors), glyphs }, crop, (box) => canonicalBox(box, crop));

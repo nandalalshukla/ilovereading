@@ -1,7 +1,8 @@
 import { areaOf, centerInside, heightOf, middleOf, overlap, overlapArea } from './geometry.ts';
-import type { Box, Frame } from './geometry.ts';
+import type { Frame } from './geometry.ts';
 import type { Region } from './layout.ts';
 import type { PageEntry } from './model.ts';
+import { boxOf } from './paragraphs.ts';
 import type { Column } from './paragraphs.ts';
 
 /**
@@ -42,7 +43,7 @@ export function placeEntries(columns: readonly Column[], entries: readonly Regio
     let best: { column: Column; index: number; distance: number } | undefined;
     for (const column of columns) {
       for (const [index, item] of column.items.entries()) {
-        const other: Box = 'row' in item ? item.row.box : item.region.box;
+        const other = boxOf(item);
         if ('region' in item && placed.has(item.region)) continue;
         const isLevel = overlap(other[1], other[3], box[1], box[3]) > Math.min(heightOf(other), heightOf(box)) * 0.5 && other[0] < box[2];
         const apart = Math.max(0, box[0] - other[2], other[0] - box[2]);

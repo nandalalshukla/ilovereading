@@ -1,7 +1,7 @@
 # Reconstruction agent
 
 **Role:** `reconstruction`
-**Status:** Extraction, reconstruction, the coverage ledger, 19 fixtures and their ground truth work in Node. The findings of both rounds of the [M1 review](m1-review.md) (Q1–Q9, Q14, Q17–Q19, Q21 and R1–R7, R9–R12, R16, R17) are fixed or reported on their page, with the limits listed below. `engineVersion` is 3. Whether Chromium and Node give the same revision was tested for version 1 only.
+**Status:** Extraction, reconstruction, the coverage ledger, 19 fixtures and their ground truth work in Node. The findings of the first two rounds of the [M1 review](m1-review.md) (Q1–Q9, Q14, Q17–Q19, Q21 and R1–R7, R9–R12, R16, R17) are fixed or reported on their page, with the limits listed below. The findings of the third round on real documents (S1–S15) are fixed, except that a poor hidden text layer is reported and not read again. `engineVersion` is 4. Whether Chromium and Node give the same revision was tested for version 1 only.
 **Scope:** M1 reconstruction, partial T03. Decision in [ADR 0005](../adr/0005-hybrid-reconstruction.md).
 
 ## Interfaces
@@ -12,13 +12,14 @@ All code is in `apps/web/src/document/`.
 - `extractSourcePage(page, signal)` returns one `SourcePage`. It stops at 20,000 runs or 400,000 characters per page and adds `text-truncated`.
 - `reconstruct(pages)` is pure. OCR is added per page through `refine`.
 
-`reconstruct` drops `ocr-required` from a page once that page has OCR runs. It adds `low-confidence-ocr` below a mean confidence of 80. Block IDs such as `p3-b2` are stable only within one `revisionId`, which changes with any input change or when `engineVersion` is raised.
+`reconstruct` drops `ocr-required` from a page once that page has OCR runs. It adds `low-confidence-ocr` below a mean confidence of 80 for the page or 72 for one block of text. A block below 50 is shown as a picture. Block IDs such as `p3-b2` are stable only within one `revisionId`, which changes with any input change or when `engineVersion` is raised.
 
 These optional fields were added to the contract in `model.ts`.
 
 | Field | Meaning |
 | --- | --- |
 | `TextRun.struck` | A line is drawn through exactly this text. |
+| `TextRun.angle` | The direction of the text on the page, when it is not upright. |
 | `TextRun.monospaced` | All letters of its font take the same room. |
 | `GraphicRegion.hiddenText` | The digital text on this image cannot be seen, as in a scan with a text layer. |
 | `GraphicRegion.mark` | A small drawing beside text. Equal numbers on a page look identical. |
@@ -29,7 +30,7 @@ These optional fields were added to the contract in `model.ts`.
 | `TextBlock.inlineRegions` | Small pictures drawn inside the text, each before the UTF-16 offset `at`. The text of a fraction is in `extractedText`. |
 | `RegionBlock.loss` | Marks where the text lacks something: a `picture` that cannot be shown, an `annotation`, or `content` after damage. |
 
-Runs inside an inline picture count as `inRegions` in the ledger. The warning `damage-unchecked` means that nobody knows whether the page is complete.
+Runs inside an inline picture count as `inRegions` in the ledger. The warning `prose-in-picture` means that a picture holds much running text, which cannot be reflowed. The warning `damage-unchecked` means that nobody knows whether the page is complete.
 
 Where to look for each step
 
@@ -40,11 +41,14 @@ Where to look for each step
 | `annotations.ts`, `entries.ts` | Form entries and comments, and their place in reading order |
 | `page-damage.ts`, `flate-check.ts` | Content that is cut off or cannot be decoded |
 | `regions.ts` | Pictures, tables, fractions, scans and what is left out |
+| `figures.ts` | Captions, legends and labels, and which drawings belong to one figure |
 | `inline.ts` | Small pictures that stay in their line |
 | `layout.ts`, `reading-order.ts` | Lines, areas and gutters |
 | `facing.ts` | Whether two sides are read down, across, or shown as a picture |
 | `paragraphs.ts` | Where a paragraph ends |
-| `running.ts` | Headers, footers and page numbers |
+| `running.ts` | Headers, footers, page numbers, line numbers and stamps in the margin |
+
+`real-conditions.test.ts` has one or more small pages for each finding of the third review, with text written for the tests. `test-pages.ts` has the helpers.
 
 Five PDF.js behaviours are easy to miss.
 
@@ -81,42 +85,52 @@ The reviewer's own documents were compared before and after. Every clean one (no
 
 ### Random layouts
 
-`random-layouts.ts` builds pages of 25 kinds from a seed, with varied gutters, sizes and line counts, and knows their right order. Every page must come out in that order, as a picture, or with a warning. The unit suite runs 12 seeds of each kind and also requires at least 98% of column prose to be correct as text. For a larger run use `LAYOUTS=600 pnpm exec vitest run random-layouts`.
+`random-layouts.ts` builds pages of 35 kinds from a seed, with varied gutters, sizes and line counts, and knows their right order. Every page must come out in that order, as a picture, or with a warning. The unit suite runs 12 seeds of each kind and also requires at least 98% of the prose kinds to be correct as text. For a larger run use `LAYOUTS=600 pnpm exec vitest run random-layouts`.
 
-This table has 400 seeds of each kind that were not used during development. "Picture" means a table picture without a warning. "Before" is the engine at `8c33261`.
+This table has 400 seeds of each kind. "Picture" means a picture without a warning. "Before" is version 3. The last ten kinds were added for the third review.
 
 | Kind | Text | Picture | Warned | Wrong | Before: text, picture, warned, wrong |
 | --- | --- | --- | --- | --- | --- |
 | One column | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
-| Two columns | 400 | 0 | 0 | 0 | 398, 1, 0, 1 |
-| Two columns, short paragraphs | 400 | 0 | 0 | 0 | 399, 0, 1, 0 |
-| Three columns | 397 | 0 | 3 | 0 | 359, 7, 5, 29 |
-| Three columns, short paragraphs | 398 | 0 | 2 | 0 | 364, 12, 9, 15 |
-| Two articles | 396 | 0 | 4 | 0 | 0, 0, 0, 400 |
-| Sidebar | 400 | 0 | 0 | 0 | 398, 2, 0, 0 |
+| Two columns | 399 | 0 | 1 | 0 | 399, 0, 1, 0 |
+| Two columns, short paragraphs | 400 | 0 | 0 | 0 | 398, 0, 2, 0 |
+| Three columns | 399 | 0 | 1 | 0 | 399, 0, 1, 0 |
+| Three columns, short paragraphs | 398 | 0 | 2 | 0 | 399, 0, 1, 0 |
+| Two articles | 400 | 0 | 0 | 0 | 399, 0, 1, 0 |
+| Sidebar | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
 | Questions down | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
-| Questions across | 400 | 0 | 0 | 0 | 0, 0, 0, 400 |
-| Questions and answers | 400 | 0 | 0 | 0 | 399, 0, 0, 1 |
-| Answer choices | 400 | 0 | 0 | 0 | 77, 0, 99, 224 |
-| Short items down | 399 | 0 | 0 | 1 | 396, 0, 4, 0 |
-| Index | 398 | 0 | 0 | 2 | 379, 0, 14, 7 |
-| Glossary | 398 | 0 | 2 | 0 | 11, 0, 388, 1 |
-| CV | 400 | 0 | 0 | 0 | 5, 0, 79, 316 |
-| Weekly plan | 400 | 0 | 0 | 0 | 15, 0, 384, 1 |
-| Clauses in two languages | 397 | 0 | 3 | 0 | 0, 0, 0, 400 |
-| Verses in two languages | 397 | 0 | 3 | 0 | 362, 0, 2, 36 |
-| Phrase book | 88 | 217 | 95 | 0 | 0, 0, 0, 400 |
-| Form | 396 | 0 | 4 | 0 | 0, 0, 388, 12 |
-| Invoice | 1 | 386 | 12 | 1 | 0, 221, 179, 0 |
-| Three cells | 0 | 390 | 10 | 0 | 0, 0, 217, 183 |
-| Pros and cons | 385 | 1 | 14 | 0 | 396, 0, 3, 1 |
-| Recipe | 397 | 0 | 3 | 0 | 389, 0, 8, 3 |
-| Dialogue | 400 | 0 | 0 | 0 | 0, 0, 398, 2 |
-| **All 10,000** | **8,847** | **994** | **155** | **4** | **5,147, 243, 2,178, 2,432** |
+| Questions across | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
+| Questions and answers | 399 | 0 | 1 | 0 | 396, 0, 4, 0 |
+| Answer choices | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
+| Short items down | 399 | 0 | 0 | 1 | 399, 0, 0, 1 |
+| Index | 387 | 5 | 8 | 0 | 398, 0, 0, 2 |
+| Glossary | 398 | 2 | 0 | 0 | 398, 0, 2, 0 |
+| CV | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
+| Weekly plan | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
+| Clauses in two languages | 397 | 0 | 3 | 0 | 397, 0, 3, 0 |
+| Verses in two languages | 400 | 0 | 0 | 0 | 396, 0, 4, 0 |
+| Phrase book | 76 | 311 | 11 | 2 | 76, 225, 94, 5 |
+| Form | 399 | 1 | 0 | 0 | 399, 0, 1, 0 |
+| Invoice | 2 | 189 | 208 | 1 | 6, 376, 17, 1 |
+| Three cells | 0 | 5 | 395 | 0 | 0, 389, 11, 0 |
+| Pros and cons | 360 | 18 | 22 | 0 | 373, 0, 27, 0 |
+| Recipe | 347 | 3 | 50 | 0 | 395, 0, 5, 0 |
+| Dialogue | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
+| Scan with wide sentence spaces and uneven boxes | 380 | 0 | 20 | 0 | 0, 0, 273, 127 |
+| Scan with a picture and its labels | 0 | 387 | 11 | 2 | 0, 49, 88, 263 |
+| Scan with columns as close as words | 341 | 0 | 58 | 1 | 0, 0, 392, 8 |
+| Raised and lowered text | 400 | 0 | 0 | 0 | 0, 0, 2, 398 |
+| Slanted stamp | 0 | 400 | 0 | 0 | 0, 399, 1, 0 |
+| Chart with a legend | 0 | 400 | 0 | 0 | 0, 0, 0, 400 |
+| Numbered recitals | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
+| Columns between page rules | 400 | 0 | 0 | 0 | 76, 324, 0, 0 |
+| Drop capitals | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
+| Bibliography | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
+| **All 14,000** | **11,481** | **1,721** | **791** | **7** | **10,103, 1,762, 930, 1,205** |
 
-The first 100 seeds of each kind, given to the engine as OCR words with slightly uneven boxes, gave 2,154 as text, 224 pictures, 112 warned and 10 wrong. Before it was 1,289, 56, 558 and 597. Here some of the seeds were looked at during development. The wrong ones are five parallel verses and one each of three columns, CV, clauses, index and three cells.
+Invoices, three cells and recipes now warn more often, because a table that holds much prose is reported as `prose-in-picture`.
 
-The generator and the rules have the same author, so real documents will do worse.
+The generator and the rules have the same author, so real documents do worse. The next section shows how much.
 
 About 125 rules were removed or reversed one at a time, and the unit suite was run against each change. Every rule that the review named fails a test when it is gone. Six others do not: a second check for scattered pages, a limit that only saves time, three limits that send unusual tables and loose rows to a picture, and the check that throws when the ledger does not add up, because it never fires.
 
@@ -132,7 +146,57 @@ Median times in milliseconds on the development PC in Node, five runs each, alte
 | 200 pages that share a 3.6 MB logo | 2,034 | 1,301 | 392 | 1,275, 202 |
 | Novel, 35 pages | 642 | 45 | 132 | 427, 70 |
 
-The engine at `8c33261` had no damage check. Version 3 costs 6 to 10 ms more per page, mostly for reading every drawing operator and form entry. The version between them needed 28 s for the damage check of the 200 pages in the review. Reconstruction is synchronous, so a large book will block the main thread unless it moves to a worker. Memory was measured for large scans only, see [ADR 0002](../adr/0002-local-pdf-inspection.md).
+The engine at `8c33261` had no damage check. Version 3 costs 6 to 10 ms more per page, mostly for reading every drawing operator and form entry. The version between them needed 28 s for the damage check of the 200 pages in the review. Version 4 costs more again. For the 16 real documents, reconstruction took 1.3 to 2.5 times as long as version 3, at most 1.8 s for one book, and extraction with reading stayed about the same. Reconstruction is synchronous, so a large book will block the main thread unless it moves to a worker. Memory was measured for large scans only, see [ADR 0002](../adr/0002-local-pdf-inspection.md).
+
+## Real documents
+
+The third [M1 review](m1-review.md) used 16 real files and called nine of them misleading. They and their text are not in the repository. To measure your own files, run
+
+```sh
+node scripts/document-report.mjs <folder or PDF ...> [--save <folder>]
+```
+
+It prints the pages with text, page pictures, pages with warnings, share of words in pictures and seconds for each file, and how often each warning appears. It prints no text of the documents. Only `--save` writes the result with its text, to the folder you name. It runs the app's own code in the Chromium that Playwright installed, so scans are read as in the app. Nothing leaves the computer.
+
+Grades are the builder's own, from looking at five or more pages of each file next to the original. **They were given by the author of the rules and need an independent check.** Page counts are before and after as text, page pictures, and pages with warnings.
+
+| Document | Grade before (review) | Grade now | Before | Now |
+| --- | --- | --- | --- | --- |
+| Machine learning paper, LaTeX | Misleading | Good | 36, 0, 0 | 36, 0, 1 |
+| Physics paper, two columns | Misleading | Good | 16, 0, 1 | 16, 0, 0 |
+| Language paper, two columns | Misleading | Good | 11, 0, 2 | 11, 0, 1 |
+| Detective stories, two columns | Usable | Good | 136, 0, 0 | 142, 0, 0 |
+| Novel | Usable | Good | 479, 0, 472 | 479, 0, 1 |
+| Tax form | Poor | Usable, as whole pages | 0, 0, 2 | 0, 2, 2 |
+| Economic report with charts | Misleading | Good | 35, 0, 1 | 36, 0, 0 |
+| Manual on concrete, scan | Misleading | Usable | 32, 1, 5 | 32, 2, 7 |
+| Children's book, scan | Misleading | Usable | 12, 28, 28 | 29, 11, 8 |
+| Science book, scan | Misleading | Usable | 11, 19, 20 | 29, 1, 1 |
+| Old report, scan | Misleading | Usable | 16, 4, 6 | 16, 4, 1 |
+| Textbook | Usable | Good | 30, 0, 3 | 30, 0, 1 |
+| Water report with tables | Poor | Usable | 29, 0, 2 | 29, 0, 0 |
+| Slides | Poor | Usable, as whole pages | 20, 33, 15 | 0, 89, 0 |
+| EU regulation, German | Misleading | Good | 44, 0, 0 | 44, 0, 0 |
+| Software manual | Usable | Good | 199, 0, 37 | 213, 1, 3 |
+
+What is still wrong on them:
+
+- In the concrete manual, a table with leader dots and fractions is read in pieces, with wrong fractions. Its page has a warning.
+- In the children's book, the perforated library stamps become garbage words. One of the two pages has no warning. Rows of stars are small pictures.
+- An index page of the science book is in the wrong order, with a warning.
+- Words that Tesseract misreads with high confidence stand in the text without a warning, and so do captions it mangled.
+- Slides and forms cannot be reflowed, searched by paragraph or enlarged as text.
+- Accents that a file draws as a letter of their own stay beside their letter. The dots that lead to a page number stay in contents lists.
+
+Fifteen further files from official sources were used as a check, in three sets. Each set was looked at only after the rules were written. General faults it showed were then fixed, so only the first look counts.
+
+| Set | Documents and grade at first look |
+| --- | --- |
+| 1 | Medical article: Good. Security guideline: Good. Court opinion: Usable. German parliament record: Usable. Aviation handbook: Misleading, a page number inside a sentence. Science magazine of 1882: Misleading, columns mixed. |
+| 2 | Federal gazette, three columns: Good. Charter, scan: Usable. Web standard: Usable, bullets apart from their items. Farm bulletin, scan: Usable. Psychology article: Poor, parts of formulas in the text. |
+| 3 | Bill with numbered lines: Good. Act of Parliament: Usable, page numbers in the text. Spanish gazette, scan: Usable. Cookbook, scan: Good. |
+
+After the fixes the magazine is still Poor. Ten of its 16 pages are pictures, and at least one page has articles out of order without a warning.
 
 ## Failed and unproven cases
 
@@ -140,8 +204,14 @@ The engine at `8c33261` had no damage check. Version 3 costs 6 to 10 ms more per
 - Headings printed exactly like body text stay paragraphs, as in `academic.pdf`. OCR text has no bold, so small bold headings are missed there too.
 - A code sample is one picture. In a document set mostly in a typewriter face, code is treated as prose.
 - Headers and page numbers are found only when they repeat. A single-page document keeps its page number as text.
-- Column gutters narrower than about one letter height can merge.
-- A wrong order without a warning is still possible, at about 1 in 2,500 random digital pages and 1 in 250 random OCR pages. In digital text the cause is a chance line of wide gaps in justified lines, which looks like a gutter.
+- A gutter as narrow as a space is found in scans only when it repeats in six lines. Shorter columns that close can be read across.
+- A wrong order without a warning is still possible, at about 1 in 2,000 random pages and more often on old magazines, where pictures reach across parts of two columns.
+- A table without rules on a scan can fall into one picture and loose text cells without a warning.
+- The part of a formula below a fraction bar can stand as text under the picture of the formula.
+- Small caps and bold headings of two lines can be split into a heading and a paragraph.
+- Paragraphs beside a figure in a narrow scanned column can break at each line.
+- A printer's production line that differs on each page stays in the text.
+- A hidden text layer from another scanner is treated and reported as recognized text. It is not read again when it is poor.
 - Two columns in doubt become a picture even when a person would see at once how to read them.
 - Every page with right-to-left text gets `uncertain-order`. Brackets and Arabic letters come out right, but paragraphs can be split.
 - Korean lines are joined without a space unless the words show that one belongs there, so a space can be missing.
@@ -158,9 +228,8 @@ The engine at `8c33261` had no damage check. Version 3 costs 6 to 10 ms more per
 - A title in small type at the top of three pages is still taken for a header when its words repeat or its number rises with the pages. The removed line is quoted in `excluded`.
 - A page number that stands close to the text, or does not rise with the pages, is kept as text.
 - Page numbers on scans that OCR misses appear as small pictures, unless they return on three pages.
-- No commercially typeset book, LaTeX paper, tagged PDF, or real scan with its OCR output has been measured.
 - `tests/reconstruction.spec.ts` reads JPEG 2000, JBIG2, 600-dpi scans and borrowed fonts in the browser under a strict content policy. The browser tests for scans with drawings and for form entries are in `tests/ocr-quality.spec.ts` and `tests/pdf-inspection.spec.ts`. The late font and split metrics cases are covered with a simulated page in `extract-page.test.ts`.
 
 ## Resume
 
-Measure real documents first: a LaTeX paper, a published novel, and a scanned book with output from the `ocr-quality` engine. Add a synthetic fixture for each defect. The offline dictionary could then replace the word lists in `text.ts` for hyphens.
+Have someone else grade real documents that the rules have not seen, magazines and scans with tables above all. Add a synthetic page to `real-conditions.test.ts` for each defect and never the document. Reading a poor hidden text layer again with Tesseract is the largest open step. The offline dictionary could replace the word lists in `text.ts` for hyphens.

@@ -1,5 +1,5 @@
 // Test support: seeded page layouts whose reading order is known, without any PDF.
-import type { SourcePage, TextRun } from './model.ts';
+import type { GraphicRegion, NormBox, SourcePage, TextRun } from './model.ts';
 
 export type LayoutKind = keyof typeof kinds;
 export type RandomLayout = {
@@ -43,8 +43,13 @@ class Sheet {
   readonly placed: Placed[] = [];
   readonly order: string[] = [];
   /** Lines are stretched to the right margin, and every word is a run of its own. */
-  readonly justified: boolean;
-  readonly inWords: boolean;
+  justified: boolean;
+  inWords: boolean;
+  readonly graphics: GraphicRegion[] = [];
+  /** Printed areas of a scan that hold no words. Set once the page is one. */
+  ink: NormBox[] | undefined;
+  /** How much wider the space after a full stop is than the others. */
+  #sentenceSpace = 1;
   #group = 0;
 
   constructor(random: Random) {
@@ -52,6 +57,18 @@ class Sheet {
     this.justified = random() < 0.25;
     this.inWords = this.justified || random() < 0.15;
   }
+
+  /** From here on the page is a scan of an old book, read word by word. */
+  scan() {
+    this.justified = true;
+    this.inWords = true;
+    this.ink = [];
+    this.#sentenceSpace = this.between(2, 6);
+    this.graphics.push({ kind: 'image', bbox: [0, 0, 1, 1] });
+  }
+
+  box(x0: number, y0: number, x1: number, y1: number): NormBox { return [x0 / width, y0 / height, x1 / width, y1 / height]; }
+  draw(x0: number, y0: number, x1: number, y1: number) { this.graphics.push({ kind: 'vector', bbox: this.box(x0, y0, x1, y1) }); }
 
   pick<T>(items: readonly T[]) { return items[Math.floor(this.random() * items.length)]!; }
   between(from: number, to: number) { return from + this.random() * (to - from); }
@@ -81,7 +98,8 @@ class Sheet {
   put(text: string, x: number, y: number, { size, bold }: Style, stretchTo?: number) {
     const words = this.inWords ? text.split(' ') : [text];
     const spare = stretchTo === undefined || !this.justified ? 0 : Math.max(0, stretchTo - x - lengthOf(text, size));
-    const space = lengthOf(' ', size) + spare / Math.max(1, words.length - 1);
+    const weightOf = (word: string) => word.endsWith('.') ? this.#sentenceSpace : 1;
+    const share = spare / Math.max(1, words.slice(0, -1).reduce((total, word) => total + weightOf(word), 0));
     let left = x;
     for (const word of words) {
       const right = left + lengthOf(word, size);
@@ -92,7 +110,7 @@ class Sheet {
           bbox: [left / width, y / height, right / width, (y + size) / height],
         },
       });
-      left = right + space;
+      left = right + lengthOf(' ', size) + share * weightOf(word);
     }
   }
 
@@ -107,6 +125,8 @@ class Sheet {
 
   /** The order in which the file draws its text is usually, but not always, the reading order. */
   finish(): SourcePage {
+    const rest = { pageIndex: 0, width, height, graphics: this.graphics, warnings: [] };
+    if (this.ink) return { ...rest, runs: this.placed.map(({ run }) => this.#recognize(run)), unreadInk: this.ink };
     const draw = this.random();
     const groups = new Map<number, number>();
     const placed = draw < 0.7 ? this.placed
@@ -115,7 +135,16 @@ class Sheet {
           if (!groups.has(entry.group)) groups.set(entry.group, this.random());
           return { entry, key: groups.get(entry.group)! };
         }).sort((a, b) => a.key - b.key).map(({ entry }) => entry);
-    return { pageIndex: 0, width, height, runs: placed.map(({ run }) => run), graphics: [], warnings: [] };
+    return { ...rest, runs: placed.map(({ run }) => run) };
+  }
+
+  /** The box of a recognized word depends on its letters, and lies a little higher or lower. */
+  #recognize({ text, bbox: [left, top, right, bottom] }: TextRun): TextRun {
+    const size = bottom - top;
+    const shift = this.between(-0.06, 0.06) * size;
+    const upper = top + size * (/[A-Z\dbdfhklt]/.test(text) ? 0.1 : 0.32) + shift;
+    const lower = bottom - size * (/[gjpqy,;]/.test(text) ? 0 : 0.22) + shift;
+    return { text, origin: 'ocr', confidence: Math.round(this.between(84, 97)), fontSize: (lower - upper) * this.between(0.95, 1.2), bbox: [left, upper, right, lower] };
   }
 }
 
@@ -500,6 +529,186 @@ const kinds = {
     const top = heading(sheet, columns[0]!.x, 70, size * 1.8);
     const names = [...new Set(Array.from({ length: 90 }, () => `${sheet.pick(nouns)}, ${sheet.pick(nouns).toLowerCase()}`))].sort();
     pour(sheet, names.map((name) => ({ text: `${name}, ${Array.from({ length: sheet.whole(1, 4) }, () => sheet.whole(1, 300)).join(', ')}`, after: 0, hanging: size })), columns, top, sheet.between(300, 700), size, 1.3);
+  },
+
+  /** A scanned book with wide spaces between its sentences. */
+  scannedPage(sheet: Sheet) {
+    sheet.scan();
+    const columns = columnsOf(sheet, sheet.whole(1, 2));
+    const size = sheet.between(9, 12);
+    const flow = Array.from({ length: 60 }, () => ({ text: sheet.paragraph(2, 5), after: 0, indent: size * 1.5 }));
+    pour(sheet, flow, columns, sheet.between(60, 90), 780, size, sheet.between(1.25, 1.5));
+  },
+
+  /** Lines of a scanned page that run beside a picture and on below it. */
+  scannedPlate(sheet: Sheet) {
+    sheet.scan();
+    const [{ x, room }] = columnsOf(sheet, 1) as [{ x: number; room: number }];
+    const size = sheet.between(9, 12);
+    const leading = sheet.between(1.25, 1.5);
+    const plate = room * sheet.between(0.4, 0.6);
+    const isLeft = sheet.random() < 0.5;
+    const top = 70;
+    const lines = sheet.whole(8, 22);
+    const bottom = top + lines * size * leading;
+    const narrow = { x: isLeft ? x + plate + size * 1.5 : x, room: room - plate - size * 1.5 };
+    const own = sheet.wrap(sheet.paragraph(12, 16), size, narrow.room);
+    own.slice(0, lines).forEach((line, index) => sheet.put(line, narrow.x, top + index * size * leading, { size }, narrow.x + narrow.room));
+    const below = sheet.wrap(own.slice(lines).join(' '), size, room);
+    below.forEach((line, index) => sheet.put(line, x, bottom + index * size * leading, { size }, index < below.length - 1 ? x + room : undefined));
+    sheet.ink = [sheet.box(isLeft ? x : x + room - plate, top, isLeft ? x + plate : x + room, bottom - size)];
+    sheet.order.push([...own.slice(0, lines), ...below].join(' '));
+  },
+
+  /** Exponents, notes and stacked bounds in running text. */
+  raisedRuns(sheet: Sheet) {
+    sheet.justified = false;
+    sheet.inWords = false;
+    const columns = columnsOf(sheet, sheet.whole(1, 2));
+    const size = sheet.between(9, 11.5);
+    const small = size * 0.65;
+    for (const { x, room } of columns) {
+      let y = 70;
+      const lines: string[] = [];
+      while (y < 760) {
+        const [line] = sheet.wrap(sheet.sentence(), size, room - size * 7) as [string];
+        sheet.put(line, x, y, { size });
+        const end = x + lengthOf(line, size);
+        if (sheet.random() < 0.3) {
+          sheet.put('+16', end + 1, y - size * 0.25, { size: small });
+          sheet.put('-18', end + 1, y + size * 0.5, { size: small });
+          sheet.put('units', end + lengthOf('+16', small) + size * 0.4, y, { size });
+          lines.push(`${line} +16 -18 units`);
+        } else if (sheet.random() < 0.5) {
+          sheet.put('20', end + 1, y - size * 0.2, { size: small });
+          sheet.put('or so', end + lengthOf('20', small) + size * 0.4, y, { size });
+          lines.push(`${line} 20 or so`);
+        } else lines.push(line);
+        y += size * 1.45;
+      }
+      sheet.order.push(...lines);
+    }
+  },
+
+  /** A line printed sideways in the margin of two columns. */
+  sideStamp(sheet: Sheet) {
+    proseColumns(sheet, 2, [2, 4]);
+    const angle = sheet.pick([90, 270]);
+    sheet.placed.push({ group: -1, run: { text: `Preprint ${sheet.phrase(3)}`, origin: 'digital', angle, fontSize: 14 / height, fontName: 'Test', bbox: sheet.box(14, 250, 28, 520) } });
+  },
+
+  /** A chart whose scale and legend are ordinary text, between two paragraphs. */
+  chart(sheet: Sheet) {
+    const size = sheet.between(9, 11.5);
+    const x = sheet.between(55, 85);
+    const room = width - 2 * x;
+    let y = around(sheet, x, 70, size, 1.35) + size;
+    const caption = `Figure ${sheet.whole(1, 9)}. ${sheet.phrase(4)}`;
+    const isAbove = sheet.random() < 0.5;
+    if (isAbove) {
+      sheet.set(caption, x, y, room, { size, bold: true }, 1.35);
+      sheet.order.push(caption);
+      y += size * 1.8;
+    }
+    const tall = sheet.between(120, 220);
+    const small = size * 0.8;
+    sheet.draw(x + 30, y, x + room, y + tall);
+    for (let step = 0; step <= 4; step += 1) sheet.put(`${step * 10}`, x + 12, y + tall * (1 - step / 4) * 0.9, { size: small });
+    y += tall + size * 0.4;
+    for (let year = 0; year < 8; year += 1) sheet.put(`${1980 + year * 5}`, x + 30 + year * (room - 60) / 8, y, { size: small });
+    y += size * 1.6;
+    for (let row = 0; row < sheet.whole(1, 2); row += 1) {
+      for (const side of [0, 1]) {
+        const left = x + 30 + side * room / 2;
+        sheet.draw(left, y + small * 0.45, left + size * 2, y + small * 0.45 + 1.4);
+        sheet.put(sheet.phrase(3), left + size * 2.6, y, { size: small });
+      }
+      y += size * 1.3;
+    }
+    y += size * 0.6;
+    if (!isAbove) {
+      sheet.set(caption, x, y, room, { size, bold: true }, 1.35);
+      sheet.order.push(caption);
+      y += size * 1.8;
+    }
+    around(sheet, x, y + size, size, 1.35);
+  },
+
+  /** Numbered recitals with their numbers set apart, centred titles, and rules at the top and the bottom. */
+  recitals(sheet: Sheet) {
+    const size = sheet.between(8.5, 11);
+    const x = sheet.between(50, 80);
+    const room = width - 2 * x;
+    const indent = size * sheet.between(2.4, 3.2);
+    sheet.draw(x, 48, x + room, 48.6);
+    sheet.draw(x, 800, x + room, 800.6);
+    let number = sheet.whole(1, 170);
+    let y = 70;
+    while (y < 620) {
+      if (sheet.random() < 0.3) {
+        const title = sheet.phrase(2);
+        sheet.set(title, (width - lengthOf(title, size)) / 2, y + size, room, { size, bold: true }, 1.35);
+        sheet.order.push(title);
+        y += size * 3.4;
+      }
+      const text = sheet.paragraph(1, 4);
+      sheet.put(`(${number})`, x, y, { size });
+      y += sheet.set(text, x + indent, y, room - indent, { size }, 1.25) + size * 0.9;
+      sheet.order.push(`(${number}) ${text}`);
+      number += 1;
+    }
+  },
+
+  /** Two columns of a novel between a rule at the top and one at the bottom. */
+  ruledColumns(sheet: Sheet) {
+    const columns = columnsOf(sheet, 2);
+    const size = sheet.between(9, 11);
+    const end = columns[1]!.x + columns[1]!.room;
+    sheet.draw(columns[0]!.x, 50, end, 50.5);
+    sheet.draw(columns[0]!.x, 790, end, 790.5);
+    pour(sheet, Array.from({ length: 60 }, () => ({ text: sheet.random() < 0.4 ? `${sheet.phrase(2)}?` : sheet.paragraph(1, 3), after: 0, indent: size * 1.4 })), columns, 64, 780, size, 1.3);
+  },
+
+  /** Chapters that open with a capital as tall as two or three lines. */
+  dropCapitals(sheet: Sheet) {
+    const size = sheet.between(9.5, 12);
+    const leading = sheet.between(1.25, 1.4);
+    const x = sheet.between(60, 90);
+    const room = width - 2 * x;
+    let y = 70;
+    for (let part = 0; part < 2; part += 1) {
+      y = heading(sheet, x, y, size * 1.6);
+      const text = sheet.paragraph(4, 7);
+      const deep = sheet.whole(2, 3);
+      const capital = size * leading * (deep - 1) + size;
+      const inset = lengthOf(text[0]!, capital) + size * 0.4;
+      const lines = sheet.wrap(text.slice(1), size, room - inset);
+      const later = sheet.wrap(lines.slice(deep).join(' '), size, room);
+      sheet.put(text[0]!, x, y, { size: capital });
+      lines.slice(0, deep).forEach((line, index) => sheet.put(line, x + inset, y + index * size * leading, { size }, x + room));
+      later.forEach((line, index) => sheet.put(line, x, y + (deep + index) * size * leading, { size }, index < later.length - 1 ? x + room : undefined));
+      sheet.order.push(text);
+      y += (deep + later.length) * size * leading + size * 2;
+    }
+  },
+
+  /** A list of works in two columns, where all but the first line of an entry are indented. */
+  bibliography(sheet: Sheet) {
+    const size = sheet.between(8.5, 10.5);
+    const flow = Array.from({ length: 50 }, () => ({ text: `${sheet.pick(nouns)}, ${sheet.pick(nouns)}. ${sheet.whole(1950, 2020)}. ${sheet.paragraph(1, 2)}`, after: sheet.justified ? 0 : size * 0.3, hanging: size * 1.2 }));
+    pour(sheet, flow, columnsOf(sheet, 2), 70, 780, size, 1.3);
+  },
+
+  /** An old magazine whose columns stand as close as words, and whose recognition often read across them. */
+  scannedMagazine(sheet: Sheet) {
+    sheet.scan();
+    const count = sheet.whole(2, 3);
+    const size = sheet.between(7, 9);
+    const gutter = size * sheet.between(0.7, 1.1);
+    const room = (width - 80 - gutter * (count - 1)) / count;
+    const flow = Array.from({ length: 80 }, () => ({ text: sheet.paragraph(3, 7), after: 0, indent: size * 1.2 }));
+    pour(sheet, flow, Array.from({ length: count }, (_, index) => ({ x: 40 + index * (room + gutter), room })), 60, sheet.between(500, 780), size, 1.3);
+    if (sheet.random() < 0.5) sheet.placed.sort((a, b) => a.run.bbox[1] - b.run.bbox[1] || a.run.bbox[0] - b.run.bbox[0]);
   },
 } satisfies Record<string, (sheet: Sheet) => string[][] | void>;
 

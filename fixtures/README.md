@@ -33,6 +33,10 @@ The rotated and noisy scans derive from the same raster input. The Node generato
 
 For an OCR comparison, normalize whitespace and compare case and spelling against the exact clean-scan phrases. The two variants have the same ground truth. Report the actual text when orientation or noise causes a mismatch. These fixtures cover one orthogonal rotation and mild synthetic noise. Skew, blur, severe damage, varied language or typography, and larger documents still require separate fixtures.
 
+## Conditions of real documents
+
+Faults found in real books and papers are repeated as small pages in `apps/web/src/document/real-conditions.test.ts` and as random pages in `random-layouts.ts`, with text written for the tests. Real documents and their text do not belong in the repository. `node scripts/document-report.mjs <folder>` measures your own files where they are and prints no text from them.
+
 ## Expected text
 
 `fixtures/expected/<name>.json` holds the ground truth for reconstruction. Each file lists the blocks in reading order with their type and text. Regions have the bounding box that was drawn and the text it contains. Files also list excluded headers and page numbers, warnings by page index, raised, lowered and crossed-out text, and drawing that is left out on purpose.

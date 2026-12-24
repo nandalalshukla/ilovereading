@@ -11,6 +11,8 @@ type PlacedShape = Extent & { shape: Shape };
 const largestMark = 26;
 const maxSmallShapes = 1_500;
 const maxMarks = 300;
+const maxOverlined = 4;
+const combiningOverline = '\u0305';
 
 const unspaced = (text: string) => text.normalize('NFKC').replace(/\s/g, '');
 
@@ -154,6 +156,45 @@ export class LineMarks {
         for (const glyph of glyphs) wanted.delete(glyph);
         this.#split(run, glyphs, [first, first + count], 1);
       }
+      if (wanted.size > 0) this.uncertain = true;
+    }
+  }
+
+  /** Writes a short bar over a few letters into the text, because the letters mean something else without it. */
+  overline(vectors: readonly Shape[]) {
+    for (const shape of vectors) {
+      if (this.#used.has(shape)) continue;
+      const rule = toExtent(shape.box, this.#direction);
+      const length = rule.to - rule.from;
+      if (rule.high - rule.low > 1.5 || length < 2 || length > 40) continue;
+      const level = (rule.low + rule.high) / 2;
+      const near = this.#glyphs.filter((glyph) => glyph.visible && middle(glyph) > rule.from - 0.3 && middle(glyph) < rule.to + 0.3 &&
+        Math.abs(level - glyph.low) < glyph.size * 1.3);
+      const below = near.filter(({ low, size }) => level - low > size * 0.5 && level - low < size * 1.15);
+      // What stands on the bar makes it a fraction or an underline.
+      if (below.length === 0 || below.length > maxOverlined || near.some(({ low, size }) => low > level - size * 0.1 && low < level + size * 0.6)) continue;
+      const { size } = below[0]!;
+      const isRoot = this.#glyphs.some(({ text, to, low }) => text === '√' && Math.abs(to - rule.from) < size * 0.4 && Math.abs(level - low) < size * 1.5);
+      if (isRoot || Math.abs(Math.min(...below.map(({ from }) => from)) - rule.from) > size * 0.35 ||
+        Math.abs(Math.max(...below.map(({ to }) => to)) - rule.to) > size * 0.35) continue;
+      this.#used.add(shape);
+      const wanted = new Set(below);
+      this.#runs = this.#runs.map((entry) => {
+        if (entry.low > below[0]!.low + size || entry.high < below[0]!.low) return entry;
+        const glyphs = entry.to < rule.from || entry.from > rule.to ? null : this.#glyphsOf(entry);
+        if (!glyphs?.some((glyph) => wanted.has(glyph))) return entry;
+        // One flag for each plain character, because one character of the run may stand for several.
+        const isBelow = glyphs.flatMap((glyph) => {
+          const isWanted = wanted.delete(glyph);
+          return Array.from({ length: glyph.text.length }, () => isWanted);
+        });
+        let at = 0;
+        const text = entry.run.text.replace(/\S/gu, (letter) => {
+          const own = isBelow.slice(at, at += unspaced(letter).length);
+          return own.includes(true) ? letter + combiningOverline : letter;
+        });
+        return { ...entry, run: { ...entry.run, text } };
+      });
       if (wanted.size > 0) this.uncertain = true;
     }
   }

@@ -3,15 +3,12 @@ import {
   areaOf, centerInside, heightOf, median, middleOf, overlap, overlapArea, union, unionAll, widthOf,
 } from './geometry.ts';
 import type { Box, Frame } from './geometry.ts';
+import { assembleFigures, hasCaption } from './figures.ts';
 import {
-  isOptions, isProse, isTabular, isThinRule, joinRegions, piecesText, segmentText, takeInside, toRows, toSegments,
+  goesOnAsText, isOptions, isProse, isTabular, isThinRule, joinRegions, piecesText, segmentText, takeInside, toRows, toSegments,
 } from './layout.ts';
-import type { Piece, Region, Row } from './layout.ts';
-import { isMonospaced, listMarker } from './text.ts';
-
-export const captionStart = /^(?:figure|fig\.|table|chart|plate|scheme|diagram|listing|exhibit)\s*(?:\d+|[ivx]+\b)/i;
-
-const axisLabel = /^[\d.,%+\-–−×°$€£\s]+\p{L}{0,3}$/u;
+import type { Piece, Region, Row, Segment } from './layout.ts';
+import { endsSentence, isMonospaced, isWordLike, listMarker } from './text.ts';
 
 export type OmittedReason = NonNullable<PageCoverage['omittedGraphics']>[number]['reason'];
 export type Omitted = { box: Box; reason: OmittedReason };
@@ -68,6 +65,9 @@ function findScanGaps(image: Box, pieces: readonly Piece[], frame: Frame): Regio
   return gaps;
 }
 
+const isEdgeStrip = (box: Box, frame: Frame) => heightOf(box) > frame.height * 0.7 && widthOf(box) < frame.width * 0.08 &&
+  (box[0] < frame.width * 0.1 || box[2] > frame.width * 0.9);
+
 function sameExtent(a: Box, b: Box) {
   return Math.abs(a[0] - b[0]) <= 3 && Math.abs(a[2] - b[2]) <= 3;
 }
@@ -84,7 +84,7 @@ function findRuledTables(rules: readonly Box[], pieces: readonly Piece[]): Regio
       const box = unionAll(used);
       const { inside } = takeInside(pieces, box, 1);
       const rows = rowsOf(inside);
-      if (rows.length < 2 || !isTabular(rows) || rows.some((row) => row.segments.length === 1 && row.text.length > 80)) continue;
+      if (rows.length < 2 || !isTabular(rows) || rows.some((row) => row.segments.length === 1 && row.text.length > 80) || goesOnAsText(rows)) continue;
       tables.push({ kind: 'table', box: union(box, unionAll(inside.map((piece) => piece.box))), pieces: inside });
       for (const rule of used.slice(1)) remaining.splice(remaining.indexOf(rule), 1);
       break;
@@ -108,27 +108,59 @@ function mergeOverlapping(regions: Region[]) {
   return merged;
 }
 
-/** Axis numbers sit just outside the drawing they belong to. */
-function absorbLabels(region: Region, pieces: readonly Piece[], bodySize: number) {
-  if (region.kind !== 'figure' || region.loss) return pieces;
-  const reach = bodySize * 1.5;
-  const near: Piece[] = [];
-  const box: Box = [region.box[0] - reach, region.box[1] - reach, region.box[2] + reach, region.box[3] + reach];
-  const { inside } = takeInside(toSegments(pieces), box, 0);
-  for (const segment of inside) {
-    const text = segmentText(segment);
-    if (captionStart.test(text) || text.length > 24) continue;
-    if (axisLabel.test(text) || segment.size <= bodySize * 0.85) near.push(...segment.pieces);
+const isRecognizedRow = ({ segments }: Pick<Row, 'segments'>) => segments[0]!.pieces[0]!.run.origin === 'ocr';
+
+/**
+ * Rows of dots that lead to a page number. Recognition makes letters of them, so the page is
+ * better seen. A few such rows on a page full of text are only dust.
+ */
+export function hasUnreadLeaders(segments: readonly Segment[]) {
+  const rows = toRows(segments);
+  const led = rows.filter((row) => {
+    if (!isRecognizedRow(row)) return false;
+    const tokens = row.text.split(' ');
+    let longest = 0;
+    for (let at = 0, length = 0; at < tokens.length; at += 1) {
+      length = isWordLike(tokens[at]!) ? 0 : length + 1;
+      longest = Math.max(longest, length);
+    }
+    return longest >= 4 && tokens.some((token) => /\p{L}{3}/u.test(token));
+  });
+  return led.length >= Math.max(3, rows.length * 0.08);
+}
+
+/** Ornaments, dust and shading that recognition took for scattered letters. */
+export function findNoise(segments: readonly Segment[], bodySize: number): { regions: Region[]; segments: Segment[] } {
+  const boxes = segments.filter((segment) => {
+    const tokens = segmentText(segment).split(' ');
+    return isRecognizedRow({ segments: [segment] }) && tokens.filter(isWordLike).length < tokens.length * 0.5;
+  }).map(({ box }) => box);
+  const areas: Box[] = [];
+  for (const own of boxes) {
+    let area = own;
+    for (let index = 0; index < areas.length; index += 1) {
+      const other = areas[index]!;
+      if (overlap(area[0], area[2], other[0], other[2]) < -bodySize * 3 || overlap(area[1], area[3], other[1], other[3]) < -bodySize * 1.5) continue;
+      area = union(area, other);
+      areas.splice(index, 1);
+      index = -1;
+    }
+    areas.push(area);
   }
-  if (near.length === 0) return pieces;
-  region.pieces.push(...near);
-  region.box = union(region.box, unionAll(near.map((piece) => piece.box)));
-  const taken = new Set(near);
-  return pieces.filter((piece) => !taken.has(piece));
+  const regions: Region[] = [];
+  let rest = [...segments];
+  for (const box of areas) {
+    const { inside, outside } = takeInside(rest, box, 1);
+    const tokens = inside.flatMap((segment) => segmentText(segment).split(' '));
+    if (tokens.length < 6 || tokens.filter(isWordLike).length > tokens.length * 0.4) continue;
+    regions.push({ kind: 'figure', box: unionAll(inside.map((segment) => segment.box)), pieces: inside.flatMap(({ pieces }) => pieces) });
+    rest = outside;
+  }
+  return { regions, segments: rest };
 }
 
 function isDecoration(rows: readonly Row[], box: Box) {
-  if (isProse(rows)) return true;
+  if (isProse(rows) || goesOnAsText(rows)) return true;
   // One tinted line: a heading band, highlighted phrase or inline code.
   return rows.length === 1 && rows[0]!.segments.length === 1 && heightOf(box) <= rows[0]!.size * 2.5;
 }
@@ -227,7 +259,7 @@ export function findRegions(
     for (const part of parts.map((own) => frame.toFrame(own))) {
       const { inside } = takeInside(pieces, part);
       const rows = rowsOf(inside);
-      if (isProse(rows)) backdrops.push({ kind: 'figure', box: part, pieces: [] });
+      if (isProse(rows) || goesOnAsText(rows)) backdrops.push({ kind: 'figure', box: part, pieces: [] });
       else if (!isDecoration(rows, part)) claim({ kind: 'figure', box: part, pieces: inside });
     }
   };
@@ -241,7 +273,13 @@ export function findRegions(
       else claim(region);
       continue;
     }
-    if (kind === 'image' && isScannedText(box, hiddenText === true, unreadInk !== undefined, inside, pageArea)) {
+    // Nobody misses the shadow of a binding or a coloured edge.
+    if (isEdgeStrip(box, frame) && inside.length === 0) {
+      omit(box, 'decoration');
+      continue;
+    }
+    const isFigure = kind === 'image' && areaOf(box) < pageArea * 0.5 && hasCaption(box, pieces.filter((piece) => !inside.includes(piece)), bodySize);
+    if (kind === 'image' && !isFigure && isScannedText(box, hiddenText === true, unreadInk !== undefined, inside, pageArea)) {
       omit(box, 'text-background');
       if (!unreadInk && areaOf(box) >= pageArea * 0.5) regions.push(...findScanGaps(box, inside, frame));
       continue;
@@ -251,8 +289,8 @@ export function findRegions(
       continue;
     }
     const rows = rowsOf(inside);
-    if (kind === 'image' && inside.length > 0) {
-      if (isProse(rows)) {
+    if (kind === 'image' && !isFigure && inside.length > 0) {
+      if (isProse(rows) || goesOnAsText(rows)) {
         backdrops.push({ kind: 'figure', box, pieces: [] });
         continue;
       }
@@ -272,8 +310,14 @@ export function findRegions(
     // A picture that is shown anyway needs no second one of its parts.
     if (!scans.some((scan) => centerInside(box, scan.box))) continue;
     const { inside } = takeInside(pieces, box);
+    if (isEdgeStrip(box, frame) && inside.length === 0) omit(box, 'decoration');
     // A shaded panel or a frame around text that was read holds nothing more.
-    if (isProse(rowsOf(inside))) omit(box, 'decoration');
+    else if (isProse(rowsOf(inside))) {
+      // Lines that fill the box mean a frame. Beside a few lines, most of it is a drawing.
+      const covered = rowsOf(inside).reduce((total, row) => total + widthOf(row.box) * row.size * 1.4, 0);
+      if (covered > areaOf(box) * 0.4 || areaOf(box) > pageArea * 0.7) omit(box, 'decoration');
+      else backdrops.push({ kind: 'figure', box, pieces: [] });
+    }
     // A ticked box is often read as a letter or two, which would say nothing in its label.
     else if (heightOf(box) < bodySize * 1.8 && widthOf(box) < bodySize * 1.8) claim({ kind: 'figure', box, pieces: inside, inline: 'mark', label: '' });
     else claim({ kind: 'figure', box, pieces: inside });
@@ -282,7 +326,8 @@ export function findRegions(
 
   const merged = mergeOverlapping(regions);
   const isInside = (box: Box) => merged.some((region) => centerInside(box, region.box, 1));
-  for (const region of merged) pieces = [...absorbLabels(region, pieces, bodySize)];
+  const looseMarks = boxes.filter(({ box, mark }) => mark !== undefined && !isInside(box)).map(({ box }) => box);
+  pieces = assembleFigures(merged, pieces, rules.filter((rule) => !inFraction.has(rule) && !isInside(rule)), looseMarks, bodySize);
   for (const { region, rule } of fractions) {
     if (isInside(rule)) continue;
     const members = new Set(region.pieces);
@@ -322,7 +367,10 @@ export const isWordless = (text: string) =>
 /** Displayed formulas, judged from symbols, the absence of words, and white space around them. */
 export function isEquation(row: Row, before: Row | undefined, after: Row | undefined, left: number, pitch: number) {
   const { text, box } = row;
-  if (text.length > 160 || hasWords(text) || isMonospaced(row)) return false;
+  if (text.length > 160 || isMonospaced(row)) return false;
+  // A number of its own at the end of the line leaves no doubt, whatever names the formula uses.
+  const isNumbered = /\(\d{1,3}(?:\.\d+)?[a-z]?\)$/.test(text) && box[0] - left > row.size && text.split(' ').filter(hasWords).length <= 3;
+  if (hasWords(text) && !isNumbered) return false;
   const letters = row.segments.flatMap((segment) => segment.pieces);
   const inMathFont = letters.filter(({ run }) => mathFont.test(run.fontName ?? '')).length > letters.length / 2;
   if (!inMathFont && !(relation.test(text) && /[\p{L}\d]\S*\s*[=<>≤≥≈≠≡∝→]\s*\S/u.test(text))) return false;
@@ -331,9 +379,16 @@ export function isEquation(row: Row, before: Row | undefined, after: Row | undef
   return box[0] - left > row.size || (roomBefore && roomAfter);
 }
 
+const equationNumber = /^\(\d{1,3}(?:\.\d+)?[a-z]?\)$/;
+
+/** A short line without words, or one whose only words are the names of quantities. */
+export const isFormulaPart = (text: string) => text.length <= 48 && !endsSentence(text) &&
+  (isWordless(text) || (/[=<>≤≥≈×÷∑∏√−+]/.test(text) && !/\p{Ll}{2,} \p{Ll}{3,}/u.test(text)));
+
 /** Numerators, limits and equation numbers around a formula. */
 export function belongsToEquation(row: Row, equation: Box, size: number) {
-  if (row.text.length > 24 || hasWords(row.text)) return false;
+  if (equationNumber.test(row.text)) return middleOf(row.box) > equation[1] - size && middleOf(row.box) < equation[3] + size;
+  if (row.text.length > 24 || (hasWords(row.text) && !relation.test(row.text))) return false;
   const gap = Math.max(row.box[1] - equation[3], equation[1] - row.box[3]);
   const horizontal = overlap(row.box[0], row.box[2], equation[0], equation[2]);
   return gap < size * 0.6 && horizontal > -size * 2 && (mathSign.test(row.text) || row.text.length <= 12);

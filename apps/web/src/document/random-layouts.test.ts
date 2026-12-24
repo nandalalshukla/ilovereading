@@ -43,8 +43,12 @@ describe('random layouts', () => {
     expect(prose.filter((result) => result === 'text').length / prose.length).toBeGreaterThanOrEqual(0.98);
   });
 
-  test('questions, lists and rows with labels become text as well', () => {
-    for (const kind of ['questionsDown', 'questionsAcross', 'shortItemsDown', 'glossary', 'cv', 'weeklyPlan', 'form', 'dialogue'] as const) {
+  test('questions, lists, laws and old books become text as well', () => {
+    const kinds = [
+      'questionsDown', 'questionsAcross', 'shortItemsDown', 'glossary', 'cv', 'weeklyPlan', 'form', 'dialogue',
+      'recitals', 'ruledColumns', 'dropCapitals', 'bibliography', 'raisedRuns', 'scannedPage',
+    ] as const;
+    for (const kind of kinds) {
       expect(results[kind]!.filter((result) => result === 'text').length / count, kind).toBeGreaterThanOrEqual(0.9);
     }
   });

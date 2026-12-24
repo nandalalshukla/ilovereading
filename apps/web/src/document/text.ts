@@ -38,6 +38,23 @@ export function normalizeText(text: string) {
 /** Characters the font could not name, shown as a replacement mark or a private symbol. */
 export const hasUnknownCharacters = (text: string) => /\uFFFD|\p{Co}/u.test(text);
 
+/**
+ * Fonts whose signs carry the names of letters and fractions that stand at the same place in an
+ * ordinary font, so that a plus reads as "þ" and an equals sign as "¼". No word is ever set in them.
+ */
+export function findMisnamedFonts(runs: Iterable<{ text: string; fontName?: string }>) {
+  const fonts = new Map<string, { signs: number; odd: number; hasWords: boolean }>();
+  for (const { text, fontName } of runs) {
+    if (!fontName) continue;
+    const font = fonts.get(fontName) ?? { signs: 0, odd: 0, hasWords: false };
+    fonts.set(fontName, font);
+    font.signs += text.replace(/\s/g, '').length;
+    font.odd += text.match(/[þÞðÐ¼½¾]/g)?.length ?? 0;
+    font.hasWords ||= /\p{L}{3}/u.test(text);
+  }
+  return new Set([...fonts].flatMap(([name, { signs, odd, hasWords }]) => !hasWords && odd >= 3 && odd >= signs * 0.5 ? [name] : []));
+}
+
 /** Letters of these scripts are drawn in another order or shape than they are written, and fonts often mix them up. */
 export const hasFragileScript = (text: string) =>
   /[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u.test(text);
@@ -53,7 +70,10 @@ export const joinLines = (lines: readonly string[]) =>
   lines.reduce((text, line) => text + (text && !joinsWithoutSpace(text, line) ? ' ' : '') + line, '');
 
 /** A bullet or a number that stands in front of a list item. */
-export const listMarker = /^(?:[•◦▪▸‣●○■□–—*·-]|\(?(?:\d{1,3}|\p{L}|[ivx]{1,5})[.)]|\[\d{1,3}\])$/iu;
+export const listMarker = /^(?:[•◦▪▸‣●○■□–—*·-]|\(?(?:\d{1,3}|\p{L}|[ivx]{1,5})[.)]|\[\d{1,3}\]|\d{1,3}(?:\.\d{1,3}){1,4}\.?)$/iu;
+
+/** The number or letter of a list item with its text. */
+export const enumerator = /^(?:\(?(?:\d{1,3}|[a-z]|[ivx]{1,5})[.)]|\[\d{1,3}\])\s+\S/i;
 
 const monospaced = /mono|courier|consol|menlo|monaco|typewriter|lettergothic|lucidacons|sourcecode|inconsolata|^cmtt|^cmsltt|ocr-?[ab]/i;
 
@@ -157,13 +177,28 @@ const compoundHeads = new Set((
   'single six sixty so south ten third thirty three twenty two well west'
 ).split(' '));
 
-export type Vocabulary = { words: Set<string>; compounds: Set<string> };
+export type Vocabulary = {
+  words: Set<string>;
+  compounds: Set<string>;
+  /** The lists above say nothing about this document. */
+  isForeign?: boolean;
+};
+
+/** Words that stand after a hyphen of their own: "Vor- und Nachteile", "peut-être", "vende-se". */
+const keepsHyphen = new Set((
+  'und oder bis sowie bzw et ou e o og och eller en of i y u ' +
+  't il ils elle elles on je tu nous vous ce ci là la le les lui leur moi toi même mêmes être dire se lo los las me te lhe'
+).split(' '));
 
 export function buildVocabulary(lines: Iterable<string>): Vocabulary {
   const words = new Set<string>();
   const compounds = new Set<string>();
   let continuesWord = false;
+  let total = 0;
+  let english = 0;
   for (const line of lines) {
+    total += line.match(/\p{L}+/gu)?.length ?? 0;
+    english += line.match(/\b(?:the|of|and|to|is|that)\b/gi)?.length ?? 0;
     const tokens = line.toLowerCase().match(/\p{L}+(?:[-\u2010]\p{L}+)*[-\u2010\u00AD]?/gu) ?? [];
     const breaksWord = /\p{L}[-\u2010\u00AD]$/u.test(line);
     for (const [index, token] of tokens.entries()) {
@@ -173,14 +208,14 @@ export function buildVocabulary(lines: Iterable<string>): Vocabulary {
     }
     continuesWord = breaksWord;
   }
-  return { words, compounds };
+  return { words, compounds, isForeign: total >= 100 && english < total * 0.03 };
 }
 
 /**
  * Whether a hyphen at a line end was only typesetting. Without good evidence the
  * hyphen stays, because a stray hyphen is readable and a destroyed compound is not.
  */
-export function joinsWithoutHyphen(before: string, after: string, { words, compounds }: Vocabulary) {
+export function joinsWithoutHyphen(before: string, after: string, { words, compounds, isForeign = false }: Vocabulary) {
   if (before.endsWith('\u00AD')) return true;
   const head = /([\p{L}\u2010'’-]*)[-\u2010]$/u.exec(before)?.[1]?.toLowerCase();
   const tail = /^\p{Ll}+/u.exec(after)?.[0];
@@ -188,12 +223,22 @@ export function joinsWithoutHyphen(before: string, after: string, { words, compo
   const known = (word: string) => words.has(word) || commonWords.has(word);
   if (compounds.has(`${head}-${tail}`)) return false;
   if (known(head + tail)) return true;
+  // Other languages break almost any word, and rarely at a hyphen that belongs to it.
+  if (isForeign) return !keepsHyphen.has(tail);
   if (compoundHeads.has(head)) return /^(?:est|ing|ings|ly|ness)$/.test(tail);
   if (suffixes.test(tail)) return true;
   if (hyphenPrefixes.has(head) || (head === 're' && tail.startsWith('e'))) return false;
   // Longer unknown fragments stay apart: rare words such as "brass-bound" look just the same.
   const isSyllable = (part: string) => part.length <= 3 && !shortWords.has(part) && !known(part);
   return (head.length > 1 && isSyllable(head)) || isSyllable(tail);
+}
+
+/** Something that recognition could have read from letters, and not from dots, dust or an ornament. */
+export function isWordLike(token: string) {
+  const letters = token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+  if (/^[\d.,:/-]+$/.test(letters) || /^[aio]$/i.test(letters) || /^\p{Lu}$/u.test(letters)) return true;
+  if (/[^\p{Script=Latin}\p{M}'’-]/u.test(letters)) return /^[\p{L}\p{M}\p{N}'’.-]+$/u.test(letters);
+  return /[aeiouyæœ]/i.test(letters.normalize('NFD')) && /[^aeiouyæœ\p{M}]/iu.test(letters.normalize('NFD'));
 }
 
 /** Whether a drop capital is a word of its own, as in "A narrow gate". */

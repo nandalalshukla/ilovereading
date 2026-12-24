@@ -70,14 +70,22 @@ export function makeFrame({ width, height }: Pick<SourcePage, 'width' | 'height'
 
 type Direction = 'across' | 'along' | 'neither' | 'unclear';
 
-/** How one run lies on the unrotated page, from its shape alone. */
+/** Clockwise quarter turns that bring text of the file upright, or null for slanted text. */
+function turnsOf({ angle = 0 }: TextRun): Turns | null {
+  const turns = (360 - angle) / 90 % 4;
+  return Math.abs(turns - Math.round(turns)) < 0.05 ? Math.round(turns) % 4 as Turns : null;
+}
+
+/** How one run lies on the unrotated page. Recognized words show it only by their shape. */
 function directionOf(run: TextRun, page: SourcePage): Direction {
+  if (run.origin === 'digital') {
+    const turns = turnsOf(run);
+    return turns === null ? 'neither' : turns % 2 === 0 ? 'across' : 'along';
+  }
   if (run.text.trim().length < 3) return 'unclear';
   const width = (run.bbox[2] - run.bbox[0]) * page.width;
   const height = (run.bbox[3] - run.bbox[1]) * page.height;
-  if (run.origin === 'digital' && Math.min(width, height) > run.fontSize * page.height * 1.9) return 'neither';
-  // A narrow upright word, such as a letter with stacked accents, is no taller than its type.
-  if (height > width * 1.5) return run.origin === 'digital' && height < run.fontSize * page.height * 1.45 ? 'unclear' : 'along';
+  if (height > width * 1.5) return 'along';
   // A short word such as "the" is nearly square whichever way it lies.
   return width > height * 1.2 ? 'across' : 'unclear';
 }
@@ -85,9 +93,9 @@ function directionOf(run: TextRun, page: SourcePage): Direction {
 export type Orientation = { turns: Turns; certain: boolean; offAxis: Set<TextRun> };
 
 /**
- * The reading direction comes from the shape of the runs and the direction in which
- * consecutive runs advance. The page's own rotation decides only where they are silent,
- * because scanners and printers often set it wrongly.
+ * The file states the direction of its own text. For recognized text it comes from the shape of
+ * the words and the direction in which they advance. The page's own rotation decides only where
+ * both are silent, because scanners and printers often set it wrongly.
  */
 export function findOrientation(page: SourcePage): Orientation {
   const weight: Record<Direction, number> = { across: 0, along: 0, neither: 0, unclear: 0 };
@@ -101,6 +109,14 @@ export function findOrientation(page: SourcePage): Orientation {
   const other: Direction = sideways ? 'across' : 'along';
   const offAxis = new Set(page.runs.filter((_, index) =>
     directions[index] === other || directions[index] === 'neither'));
+
+  const stated = [0, 0, 0, 0];
+  for (const run of page.runs) if (run.origin === 'digital' && !offAxis.has(run)) stated[turnsOf(run)!]! += run.text.length;
+  if (Math.max(...stated) > 0) {
+    const turns = stated.indexOf(Math.max(...stated)) as Turns;
+    for (const run of page.runs) if (run.origin === 'digital' && turnsOf(run) !== turns) offAxis.add(run);
+    return { turns, certain: true, offAxis };
+  }
 
   let forward = 0;
   let backward = 0;

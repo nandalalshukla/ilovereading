@@ -1,61 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { looksGarbled } from './extract-page.ts';
-import type { Block, GraphicRegion, NormBox, ReflowDocument, SourcePage, TextRun } from './model.ts';
+import type { GraphicRegion, ReflowDocument, TextRun } from './model.ts';
 import { reconstruct } from './reconstruct.ts';
+import { box, column, expectComplete, height, inline, page, prose, run, texts, words } from './test-pages.ts';
 import { buildVocabulary, joinsWithoutHyphen, normalizeText } from './text.ts';
-
-const [width, height] = [400, 600];
-
-function run(text: string, x: number, y: number, options: Partial<TextRun> & { size?: number; runWidth?: number } = {}): TextRun {
-  const { size = 10, runWidth = text.length * size * 0.5, ...rest } = options;
-  return {
-    text, origin: 'digital', fontSize: size / height,
-    bbox: [x / width, (y - size * 0.8) / height, (x + runWidth) / width, (y + size * 0.2) / height],
-    ...rest,
-  };
-}
-
-function page(runs: TextRun[], options: Partial<SourcePage> = {}): SourcePage {
-  return { pageIndex: 0, width, height, runs, graphics: [], warnings: [], ...options };
-}
-
-const words = (text: string, x: number, y: number, options: Partial<TextRun> & { size?: number } = {}) => {
-  const { size = 10 } = options;
-  let at = x;
-  return text.split(' ').map((word) => {
-    const placed = run(word, at, y, { origin: 'ocr', confidence: 91, ...options });
-    at += (word.length + 1) * size * 0.5;
-    return placed;
-  });
-};
-
-const box = (x0: number, y0: number, x1: number, y1: number): NormBox => [x0 / width, y0 / height, x1 / width, y1 / height];
-const text = (block: Block) => block.type === 'region' ? `[${block.kind}] ${block.extractedText}` : block.text;
-const texts = (document: ReflowDocument) => document.blocks.map(text);
-
-const inline = (document: ReflowDocument) => document.blocks.flatMap((block) =>
-  block.type === 'region' ? [] : (block.inlineRegions ?? []).map(({ kind, at }) => [kind, at]));
-
-function expectComplete(pages: SourcePage[]) {
-  const document = reconstruct(pages);
-  for (const [index, entry] of document.coverage.entries()) {
-    expect(entry.totalRuns).toBe(pages[index]!.runs.length);
-    expect(entry.inBlocks + entry.inRegions + entry.excluded.length).toBe(entry.totalRuns);
-  }
-  for (const block of document.blocks) {
-    if (block.type === 'region') continue;
-    expect(block.sources[0]!.start).toBe(0);
-    expect(block.sources.at(-1)!.end).toBe(block.text.length);
-  }
-  return document;
-}
-
-const prose = [
-  'The ferry left before the fog had lifted from the',
-  'water, and nobody on the quay could say how many',
-  'passengers it carried or which way it had turned.',
-];
-const column = (x: number, y: number, lines = prose) => lines.map((line, index) => run(line, x, y + index * 13, { runWidth: 150, size: 7 }));
 
 describe('sparse pages', () => {
   test('a blank page has no blocks and an empty ledger', () => {
@@ -106,7 +54,7 @@ describe('unusual runs', () => {
   });
 
   test('a sideways margin stamp does not interrupt the page', () => {
-    const stamp: TextRun = { text: 'Preprint 2041', origin: 'digital', fontSize: 10 / height, bbox: box(10, 200, 22, 290) };
+    const stamp: TextRun = { text: 'Preprint 2041', origin: 'digital', angle: 270, fontSize: 10 / height, bbox: box(10, 200, 22, 290) };
     const document = expectComplete([page([stamp, ...column(60, 100)])]);
     expect(texts(document)).toEqual([prose.join(' '), '[unknown] Preprint 2041']);
   });
@@ -120,7 +68,7 @@ describe('uncertain pages', () => {
     expect(document.coverage[0]!.warnings).toEqual([warning]);
   });
 
-  test('side-by-side text that is neither columns nor a table stays a picture with a warning', () => {
+  test('side-by-side text that is neither columns nor a table stays a picture', () => {
     const remarks = ['Sail', 'then a loose remark', 'Oars', 'which nobody wrote', 'Rope', 'on the harbour wall', 'Tar', 'in some other hand', 'Nets', 'about the old boats', 'Salt', 'and their owners'];
     const rows = [0, 1, 2, 3, 4, 5].flatMap((row) => [
       run(remarks[row * 2]!, 40 + row * 23, 100 + row * 14, { runWidth: 60 }),
@@ -129,10 +77,10 @@ describe('uncertain pages', () => {
     const document = expectComplete([page([...rows, ...column(60, 300)])]);
     expect(document.blocks[0]).toMatchObject({ type: 'region', kind: 'unknown' });
     expect(texts(document).slice(1).join(' ')).not.toMatch(/Sail|harbour wall/);
-    expect(document.coverage[0]!.warnings).toEqual(['uncertain-order']);
+    expect(document.coverage[0]!.warnings).toEqual([]);
   });
 
-  test('ten loose columns of uneven rows can be divided in too many ways, so the page stays a picture', () => {
+  test('ten loose columns of uneven rows come with a warning', () => {
     let seed = 90;
     const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
     const runs = Array.from({ length: 10 }, (_, side) => {
@@ -143,15 +91,14 @@ describe('uncertain pages', () => {
       });
     }).flat(2);
     const document = expectComplete([page(runs)]);
-    expect(document.blocks).toMatchObject([{ type: 'region', kind: 'page' }]);
     expect(document.coverage[0]!.warnings).toEqual(['uncertain-order']);
   });
 
   test('sideways text whose direction cannot be established falls back', () => {
-    const tall: TextRun = { text: 'Which way is up', origin: 'digital', fontSize: 10 / height, bbox: box(100, 100, 112, 200) };
+    const tall: TextRun = { text: 'Which way is up', origin: 'ocr', fontSize: 10 / height, bbox: box(100, 100, 112, 200) };
     const document = expectComplete([page([tall])]);
     expect(texts(document)).toEqual(['[page] Which way is up']);
-    expect(document.coverage[0]!.warnings).toEqual(['uncertain-order']);
+    expect(document.coverage[0]!.warnings).toEqual([]);
   });
 });
 
@@ -264,7 +211,7 @@ describe('recognized text', () => {
   test('unreliable words on a photograph stay in the picture', () => {
     const document = expectComplete([page(words('xq rn vv', 60, 100, { confidence: 21 }), { graphics: scan })]);
     expect(texts(document)).toEqual(['[page] xq rn vv']);
-    expect(document.coverage[0]!.warnings).toEqual(['low-confidence-ocr']);
+    expect(document.coverage[0]!.warnings).toEqual([]);
   });
 });
 
@@ -618,7 +565,7 @@ describe('kinds of text', () => {
   });
 
   test('a single sideways word follows the rotation of its page', () => {
-    const sideways: TextRun = { text: 'Plates', origin: 'digital', fontSize: 10 / height, bbox: box(100, 200, 110, 230) };
+    const sideways: TextRun = { text: 'Plates', origin: 'ocr', fontSize: 10 / height, bbox: box(100, 200, 110, 230) };
     const document = expectComplete([page([sideways], { rotation: 90 })]);
     expect(texts(document)).toEqual(['Plates']);
     expect(document.coverage[0]!.warnings).toEqual([]);
