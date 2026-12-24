@@ -1,0 +1,177 @@
+import { StorageError } from './errors';
+import type { StoreKind } from './file-store';
+import { committed, lazyDatabase, result } from './idb';
+
+/** A committed import. Books only ever appear here in one transaction with the end of their import. */
+export type StoredBook = {
+  id: string;
+  fileId: string;
+  store: StoreKind;
+  name: string;
+  size: number;
+  sha256: string;
+  addedAt: number;
+  pageCount: number | null;
+  /** Pages [0, processedPages) have a saved result. Processing resumes at this index. */
+  processedPages: number;
+  failedPages: number;
+  /** Set when a full check found bytes that differ from the import. */
+  damaged: boolean;
+};
+
+export type PendingImport = {
+  id: string;
+  store: StoreKind;
+  name: string;
+  size: number;
+  updatedAt: number;
+} & ({ state: 'staged' } | { state: 'verified'; sha256: string });
+
+export type VerifiedImport = PendingImport & { state: 'verified' };
+
+export type PageResult =
+  | { status: 'text'; text: string; truncated: boolean }
+  | { status: 'failed' };
+
+const database = lazyDatabase('reader-library', 1, (db) => {
+  db.createObjectStore('books', { keyPath: 'id' }).createIndex('sha256', 'sha256', { unique: true });
+  db.createObjectStore('imports', { keyPath: 'id' });
+  db.createObjectStore('pages');
+});
+
+const pagesOf = (bookId: string) => IDBKeyRange.bound([bookId, 0], [bookId, Infinity]);
+
+async function write(names: string[], change: (transaction: IDBTransaction) => Promise<void> | void) {
+  const transaction = (await database()).transaction(names, 'readwrite', { durability: 'strict' });
+  const finished = committed(transaction);
+  try {
+    await change(transaction);
+  } catch (error) {
+    finished.catch(() => undefined);
+    try {
+      transaction.abort();
+    } catch {
+      // A failed request already aborted it.
+    }
+    throw error;
+  }
+  await finished;
+}
+
+export async function readJournal() {
+  const transaction = (await database()).transaction(['books', 'imports'], 'readonly');
+  const [books, imports] = await Promise.all([
+    result<StoredBook[]>(transaction.objectStore('books').getAll()),
+    result<PendingImport[]>(transaction.objectStore('imports').getAll()),
+  ]);
+  return { books: books.sort((a, b) => b.addedAt - a.addedAt), imports };
+}
+
+export async function getBook(id: string): Promise<StoredBook | undefined> {
+  return result((await database()).transaction('books').objectStore('books').get(id));
+}
+
+export async function findBookByHash(sha256: string): Promise<StoredBook | undefined> {
+  return result((await database()).transaction('books').objectStore('books').index('sha256').get(sha256));
+}
+
+export async function getImport(id: string): Promise<PendingImport | undefined> {
+  return result((await database()).transaction('imports').objectStore('imports').get(id));
+}
+
+export function putImport(entry: PendingImport) {
+  return write(['imports'], (transaction) => { transaction.objectStore('imports').put(entry); });
+}
+
+export function deleteImport(id: string) {
+  return write(['imports'], (transaction) => { transaction.objectStore('imports').delete(id); });
+}
+
+export type Publication = {
+  outcome: 'added' | 'duplicate' | 'repaired';
+  book: StoredBook;
+  /** A file that no record references any more. */
+  unusedFileId: string | null;
+  unusedStore: StoreKind;
+};
+
+/**
+ * Ends an import. The lookup and the write share one transaction, so two tabs
+ * finishing the same PDF get one book even without Web Locks.
+ */
+export async function publishImport(entry: VerifiedImport, brokenFileId: string | null): Promise<Publication> {
+  let publication: Publication | undefined;
+  await write(['books', 'imports'], async (transaction) => {
+    const books = transaction.objectStore('books');
+    const existing: StoredBook | undefined = await result(books.index('sha256').get(entry.sha256));
+    if (existing && existing.fileId !== brokenFileId) {
+      publication = { outcome: 'duplicate', book: existing, unusedFileId: entry.id, unusedStore: entry.store };
+    } else if (existing) {
+      const book = { ...existing, fileId: entry.id, store: entry.store, size: entry.size, damaged: false };
+      books.put(book);
+      publication = { outcome: 'repaired', book, unusedFileId: existing.fileId, unusedStore: existing.store };
+    } else {
+      const book: StoredBook = {
+        id: crypto.randomUUID(),
+        fileId: entry.id,
+        store: entry.store,
+        name: entry.name,
+        size: entry.size,
+        sha256: entry.sha256,
+        addedAt: Date.now(),
+        pageCount: null,
+        processedPages: 0,
+        failedPages: 0,
+        damaged: false,
+      };
+      books.put(book);
+      publication = { outcome: 'added', book, unusedFileId: null, unusedStore: entry.store };
+    }
+    transaction.objectStore('imports').delete(entry.id);
+  });
+  if (!publication) throw new StorageError('io');
+  return publication;
+}
+
+async function updateBook(transaction: IDBTransaction, id: string, change: (book: StoredBook) => Partial<StoredBook>) {
+  const books = transaction.objectStore('books');
+  const book: StoredBook | undefined = await result(books.get(id));
+  if (!book) throw new StorageError('missing');
+  books.put({ ...book, ...change(book) } satisfies StoredBook);
+}
+
+export function setPageCount(id: string, pageCount: number) {
+  return write(['books'], (transaction) => updateBook(transaction, id, () => ({ pageCount })));
+}
+
+export function setDamaged(id: string, fileId: string, damaged: boolean) {
+  return write(['books'], (transaction) => updateBook(transaction, id, (book) => (
+    // A repair may have replaced the file while it was being checked.
+    book.fileId === fileId ? { damaged } : {}
+  )));
+}
+
+/** Saves one page and advances the resume point in the same transaction. */
+export function checkpointPage(bookId: string, pageIndex: number, page: PageResult) {
+  return write(['books', 'pages'], async (transaction) => {
+    await updateBook(transaction, bookId, (book) => {
+      if (book.processedPages !== pageIndex) throw new StorageError('busy');
+      return {
+        processedPages: pageIndex + 1,
+        failedPages: book.failedPages + (page.status === 'failed' ? 1 : 0),
+      };
+    });
+    transaction.objectStore('pages').put(page, [bookId, pageIndex]);
+  });
+}
+
+export async function getPage(bookId: string, pageIndex: number): Promise<PageResult | undefined> {
+  return result((await database()).transaction('pages').objectStore('pages').get([bookId, pageIndex]));
+}
+
+export function deleteBookRecord(id: string) {
+  return write(['books', 'pages'], (transaction) => {
+    transaction.objectStore('books').delete(id);
+    transaction.objectStore('pages').delete(pagesOf(id));
+  });
+}
