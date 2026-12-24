@@ -1,0 +1,165 @@
+import type { SourceSpan } from './model.ts';
+
+const ligatures: Record<string, string> = {
+  '\uFB00': 'ff', '\uFB01': 'fi', '\uFB02': 'fl', '\uFB03': 'ffi', '\uFB04': 'ffl', '\uFB05': 'st', '\uFB06': 'st',
+};
+
+/** Same words, plain characters: ligatures expanded, invisible characters gone, one space between words. */
+export function normalizeText(text: string) {
+  return text
+    .replace(/[\uFB00-\uFB06]/g, (character) => ligatures[character] ?? character)
+    // A soft hyphen matters only where a line broke.
+    .replace(/\u00AD(?=\s*\S)/g, '')
+    .replace(/[\u200B\u2060\uFEFF]/g, '')
+    .replace(/[\s\p{Cc}]+/gu, ' ')
+    .normalize('NFC');
+}
+
+export function isRightToLeft(text: string) {
+  const rtl = text.match(/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFE]/g)?.length ?? 0;
+  const ltr = text.match(/[A-Za-z\u00C0-\u024F\u0370-\u052F]/g)?.length ?? 0;
+  return rtl > ltr;
+}
+
+const commonWords = new Set((
+  'a about above across after again against air all alone along already also always among an and another any anybody anyone ' +
+  'anything are around as ask at away back bad be became because become bed been before began behind being below ' +
+  'beside best better between beyond big black blue body book both bottom bread bridge bright bring brother brought ' +
+  'brown built but by call called came can cannot care carry case change child children city clear close cold colour ' +
+  'come could country course cut dark day dead deep did different do does done door down draw drawn dry during each ' +
+  'early earth east eat edge eight else empty end enough even evening ever every everybody everyone everything eye eyes face ' +
+  'fact fall family far fast father feel feet fell felt few field find fine finished fire first five floor follow ' +
+  'foot for form found four free friend from front full gave general get girl give given glass go going gold gone ' +
+  'good got great green grew grey ground group grow had half hand hands hard has have he head hear heard heart heavy ' +
+  'held help her here herself high him himself his hold home hour hours house how hundred idea if in inside into iron ' +
+  'is it its itself keep kept kind knew know known land large last late later laugh lay lead learn least leave led ' +
+  'left less let letter life light like line little live lived long look looked lost lot love low made make man many ' +
+  'mark may me mean measure men might mile mind minute money moon more morning most mother mountain mouth move much ' +
+  'must my name near need neck never new next night nine no nobody north not nothing now number of off often oil old on once ' +
+  'one only open or order other our out outside over own page paper part pass past people place plan plant play point ' +
+  'power present put question quiet quite rain ran reach read ready real red rest right river road rock room round ' +
+  'run said salt same sat saw say school sea second see seem seen self sent set seven several shape she ship shop ' +
+  'short should show side silent silver since sister sit six sky sleep slow small snow so some somebody someone something ' +
+  'sometimes somewhere son soon sound south space spring stand star start state station step still stone stood stop ' +
+  'story street strong such summer sun sure table take taken talk tall tell ten than that the their them themselves ' +
+  'then there these they thing things think third this those though thought thousand three through time to today ' +
+  'together told tomorrow too took top toward towards town tree true try turn turned two under understand until up ' +
+  'upon us use used very voice wait walk wall want war warm was watch water way we week well went were west what ' +
+  'when where whether which while white who whole why wide wife will wind window winter with within without woman ' +
+  'wood word words work world worn would write written year yellow yes yet you young your yourself'
+).split(' '));
+
+/** Every common English word of up to three letters. A shorter fragment that is missing here is a syllable. */
+const shortWords = new Set((
+  'a ad ah am an as at ax be by do go ha he hi ho i id if in is it me my no of oh ok on or ow ox pa so to up us we ' +
+  'ace act add ado age ago aid ail aim air ale all and ant any ape apt arc are ark arm art ash ask ate awe axe aye bad ' +
+  'bag ban bar bat bay bed bee beg bet bib bid big bin bit boa bob bog boo bow box boy bra bud bug bum bun bus but buy ' +
+  'bye cab can cap car cat cod cog cop cot cow coy cry cub cud cue cup cur cut dab dad dam day dew did die dig dim ' +
+  'din dip doe dog dot dry dub dud due dug dun duo dye ear eat ebb eel egg ego elf elk elm end eon era eve eye fad fan ' +
+  'far fat fax fed fee few fib fig fin fir fit fix flu fly foe fog for fox fry fun fur gag gap gas gay gel gem get gig ' +
+  'gin god got gum gun gut guy gym had ham has hat hay hem hen her hew hex hey hid him hip his hit hob hoe hog hop hot ' +
+  'how hub hue hug hum hut ice icy ill imp ink inn ion ire irk its ivy jab jam jar jaw jay jet jig job jog jot joy jug ' +
+  'keg key kid kin kit lab lad lag lap law lay led lee leg let lid lie lip lit log lot low mad man map mar mat maw may ' +
+  'men met mix mob mop mow mud mug nag nap net new nib nil nip nit nod nor not now nun nut oak oar oat odd ode off oil ' +
+  'old one opt orb ore our out owe owl own pad pal pan par pat paw pay pea peg pen pet pie pig pin pit ply pod pop pot ' +
+  'pro pry pub pun pup put rag ram ran rap rat raw ray red rib rid rig rim rip rob rod roe rot row rub rug rum run rut ' +
+  'rye sad sag sap sat saw say sea see set sew sex she shy sin sip sir sit six ski sky sly sob sod son sop sow soy spa ' +
+  'spy sty sub sum sun tab tag tan tap tar tax tea ten the thy tie tin tip toe ton too top tot tow toy try tub tug two ' +
+  'urn use van vat vet vex via vie vow wad wag war was wax way web wed wet who why wig win wit woe won woo wry yak yam ' +
+  'yap yes yet yew you zip zoo'
+).split(' '));
+
+const suffixes = /^(?:able|ably|al|ally|ance|ary|ated|ation|bled|cial|cially|cious|dled|dling|ence|ency|ened|ently|ered|ering|est|ful|fully|gled|hood|ible|ical|ically|ing|ingly|ings|ions|ish|ity|ive|ively|ized|ly|ment|ments|mous|ness|nient|ning|ous|ously|pled|rying|sary|sion|sions|sive|sively|tant|tened|tered|tial|tially|tical|ting|tion|tional|tions|tive|tively|tled|tling|tual|ture|tured|tures|ward|wards)$/;
+
+/** Prefixes that take a hyphen in ordinary use: ex-wife, pre-war, co-operate. */
+const hyphenPrefixes = new Set('bi co ex mid non pre pro tri x'.split(' '));
+
+/** First halves that normally keep their hyphen: self-aware, well-known, twenty-one. */
+const compoundHeads = new Set((
+  'all anti cross deep double east eight ever ex fifty five forty four full great half high ill left life light ' +
+  'long low mid nine ninety non north old one open over quarter quasi right second self semi seven seventy short ' +
+  'single six sixty so south ten third thirty three twenty two well west'
+).split(' '));
+
+export type Vocabulary = { words: Set<string>; compounds: Set<string> };
+
+export function buildVocabulary(lines: Iterable<string>): Vocabulary {
+  const words = new Set<string>();
+  const compounds = new Set<string>();
+  let continuesWord = false;
+  for (const line of lines) {
+    const tokens = line.toLowerCase().match(/\p{L}+(?:[-\u2010]\p{L}+)*[-\u2010\u00AD]?/gu) ?? [];
+    const breaksWord = /\p{L}[-\u2010\u00AD]$/u.test(line);
+    for (const [index, token] of tokens.entries()) {
+      // Fragments either side of a line break are the question, not the evidence.
+      if ((index === 0 && continuesWord) || (index === tokens.length - 1 && breaksWord)) continue;
+      (/[-\u2010]/.test(token) ? compounds : words).add(token.replace(/\u2010/g, '-'));
+    }
+    continuesWord = breaksWord;
+  }
+  return { words, compounds };
+}
+
+/**
+ * Whether a hyphen at a line end was only typesetting. Without good evidence the
+ * hyphen stays, because a stray hyphen is readable and a destroyed compound is not.
+ */
+export function joinsWithoutHyphen(before: string, after: string, { words, compounds }: Vocabulary) {
+  if (before.endsWith('\u00AD')) return true;
+  const head = /([\p{L}\u2010'’-]*)[-\u2010]$/u.exec(before)?.[1]?.toLowerCase();
+  const tail = /^\p{Ll}+/u.exec(after)?.[0];
+  if (!head || !tail || /[-\u2010]/.test(head) || /^\p{Ll}+[-\u2010]\p{L}/u.test(after)) return false;
+  const known = (word: string) => words.has(word) || commonWords.has(word);
+  if (compounds.has(`${head}-${tail}`)) return false;
+  if (known(head + tail)) return true;
+  if (compoundHeads.has(head)) return /^(?:est|ing|ings|ly|ness)$/.test(tail);
+  if (suffixes.test(tail)) return true;
+  if (hyphenPrefixes.has(head) || (head === 're' && tail.startsWith('e'))) return false;
+  // Longer unknown fragments stay apart: rare words such as "brass-bound" look just the same.
+  const isSyllable = (part: string) => part.length <= 3 && !shortWords.has(part) && !known(part);
+  return (head.length > 1 && isSyllable(head)) || isSyllable(tail);
+}
+
+/** Whether a drop capital is a word of its own, as in "A narrow gate". */
+export function isWholeWord(capital: string, next: string, { words }: Vocabulary) {
+  if (!/^["“‘]?[AIO]$/.test(capital)) return false;
+  const rest = /^\p{L}+/u.exec(next.trimStart())?.[0]?.toLowerCase() ?? '';
+  const known = (word: string) => words.has(word) || commonWords.has(word);
+  return known(rest) && !known(capital.toLowerCase() + rest);
+}
+
+export type TextBuilder = { text: string; sources: SourceSpan[] };
+
+/** Adds text and keeps the spans gap-free: a joining space belongs to the span before it. */
+export function appendText(
+  builder: TextBuilder,
+  text: string,
+  separator: '' | ' ',
+  source: Pick<SourceSpan, 'pageIndex' | 'bbox'>,
+) {
+  const last = builder.sources.at(-1);
+  let addition = text;
+  if (last && (separator || /^\s/.test(text))) {
+    addition = text.trimStart();
+    if (addition && !builder.text.endsWith(' ')) {
+      builder.text += ' ';
+      last.end += 1;
+    }
+  } else if (!last) {
+    addition = text.trimStart();
+  }
+  if (!addition) return;
+  const start = builder.text.length;
+  builder.text += addition;
+  builder.sources.push({ ...source, start, end: builder.text.length });
+}
+
+export function dropFromEnd(builder: TextBuilder, count: number) {
+  builder.text = builder.text.slice(0, builder.text.length - count);
+  while (builder.sources.length > 0) {
+    const last = builder.sources.at(-1)!;
+    last.end = Math.min(last.end, builder.text.length);
+    if (last.end > last.start) break;
+    builder.sources.pop();
+  }
+}

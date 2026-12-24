@@ -9,6 +9,9 @@ export type NormBox = readonly [number, number, number, number];
 
 export type TextOrigin = 'digital' | 'ocr';
 
+/** Mean word confidence, 0–100, below which OCR text is flagged. Evidence in ADR 0006. */
+export const lowOcrConfidence = 80;
+
 /** One positioned piece of text. Digital runs come from PDF.js, OCR runs are words. */
 export type TextRun = {
   text: string;

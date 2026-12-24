@@ -1,0 +1,373 @@
+import type {
+  Block, NormBox, PageCoverage, PageWarning, ReflowDocument, SourcePage, TextRun,
+} from './model.ts';
+import { lowOcrConfidence } from './model.ts';
+import { findOrientation, makeFrame, median, unionAll } from './geometry.ts';
+import type { Box, Frame } from './geometry.ts';
+import { needsSpace, orderElements, toRows, toSegments } from './layout.ts';
+import type { Element, Piece, Region } from './layout.ts';
+import { endsSentence, isDisplaySize, readBlocks, readColumn, settleEdges, sizeTolerance } from './paragraphs.ts';
+import type { Column, ColumnEdges, Draft, TextDraft } from './paragraphs.ts';
+import { findRegions } from './regions.ts';
+import { findRunningContent } from './running.ts';
+import {
+  appendText, buildVocabulary, dropFromEnd, isRightToLeft, isWholeWord, joinsWithoutHyphen, normalizeText,
+} from './text.ts';
+import type { TextBuilder, Vocabulary } from './text.ts';
+
+/** Part of every revision ID, so changed rules never reuse old block IDs. */
+const engineVersion = 1;
+const wholePage: NormBox = [0, 0, 1, 1];
+
+type PreparedPage = {
+  page: SourcePage;
+  frame: Frame;
+  pieces: Piece[];
+  offAxis: Piece[];
+  warnings: Set<PageWarning>;
+  /** Text and drawing cannot be separated safely, so the page is shown as it is. */
+  keepWhole: boolean;
+};
+
+function preparePage(page: SourcePage): PreparedPage {
+  const warnings = new Set(page.warnings);
+  const { turns, certain, offAxis } = findOrientation(page);
+  const frame = makeFrame(page, turns);
+  const pieces: Piece[] = [];
+  const offAxisPieces: Piece[] = [];
+  for (const run of page.runs) {
+    const piece: Piece = {
+      run, text: normalizeText(run.text), box: frame.toFrame(run.bbox), source: run.bbox, size: run.fontSize * page.height,
+    };
+    (offAxis.has(run) ? offAxisPieces : pieces).push(piece);
+  }
+
+  const recognized = page.runs.filter(({ origin }) => origin === 'ocr');
+  if (recognized.length > 0) {
+    warnings.delete('ocr-required');
+    if (recognized.length === page.runs.length) warnings.delete('possible-garbled-text');
+    const confidence = recognized.reduce((total, run) => total + (run.confidence ?? lowOcrConfidence), 0) / recognized.length;
+    if (confidence < lowOcrConfidence) warnings.add('low-confidence-ocr');
+  }
+  if (!certain) warnings.add('uncertain-order');
+  if (page.runs.some(({ text }) => isRightToLeft(text))) warnings.add('uncertain-order');
+  const keepWhole = !certain || warnings.has('possible-garbled-text') || warnings.has('text-truncated') ||
+    warnings.has('text-unreadable') || (page.runs.length === 0 && warnings.has('ocr-required'));
+  return { page, frame, pieces, offAxis: offAxisPieces, warnings, keepWhole };
+}
+
+/** The size most characters are set in. */
+function findBodySize(pieces: readonly Piece[]) {
+  const weights = new Map<number, number>();
+  for (const { size, text } of pieces) {
+    const bin = Math.round(size * 2) / 2;
+    weights.set(bin, (weights.get(bin) ?? 0) + text.length);
+  }
+  if (pieces.some(({ run }) => run.origin === 'ocr')) {
+    const total = [...weights.values()].reduce((sum, weight) => sum + weight, 0);
+    let seen = 0;
+    for (const [bin, weight] of [...weights].sort(([a], [b]) => a - b)) {
+      seen += weight;
+      if (seen >= total / 2) return bin;
+    }
+  }
+  return [...weights].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 12;
+}
+
+function wholePageRegion(pieces: Piece[], frame: Frame): Region {
+  return { kind: 'unknown', box: [0, 0, frame.width, frame.height], pieces };
+}
+
+type PageLayout = { columns: Column[]; leftovers: Region[]; whole: Region | null };
+
+function layoutPage(prepared: PreparedPage, pieces: Piece[], bodySize: number): PageLayout {
+  const { page, frame, offAxis, warnings } = prepared;
+  const whole = () => ({ columns: [], leftovers: [], whole: wholePageRegion([...pieces, ...offAxis], frame) });
+  if (prepared.keepWhole) return whole();
+
+  const found = findRegions(page.graphics, [...pieces, ...offAxis], frame, bodySize);
+  if (found.wholePage) return whole();
+  const sideways = new Set(offAxis);
+  const elements: Element[] = [
+    ...toSegments(found.pieces.filter((piece) => !sideways.has(piece))).map((segment) => ({ box: segment.box, segment })),
+    ...found.regions.map((region) => ({ box: region.box, region })),
+  ];
+  const leaves = orderElements(elements);
+  const columns = leaves?.map((leaf) => readColumn(leaf, page.pageIndex, bodySize, found.marks));
+  if (!columns || columns.some((column) => column === null)) {
+    warnings.add('uncertain-order');
+    return whole();
+  }
+  // Margin stamps and sideways labels have no place in the reading order.
+  const strays = found.pieces.filter((piece) => sideways.has(piece));
+  const leftovers: Region[] = strays.length > 0
+    ? [{ kind: 'unknown', box: unionAll(strays.map(({ box }) => box)), pieces: strays }]
+    : [];
+  return { columns: columns.filter((column) => column !== null), leftovers, whole: null };
+}
+
+const draftText = (draft: TextDraft) => draft.rows.map(({ row }) => row.text).join(' ');
+
+/** Rejoins paragraphs that a column, page or figure interrupted. */
+function joinInterrupted(drafts: readonly Draft[], bodySize: number): Draft[] {
+  const paragraphs = drafts.filter((draft) => draft.kind === 'text' && draft.type === 'paragraph');
+  const indented = paragraphs.filter((draft) => draft.kind === 'text' && draft.indented).length;
+  const usesIndents = indented >= 3 && indented >= paragraphs.length * 0.3;
+  const joined: Draft[] = [];
+  let open: TextDraft | null = null;
+  for (const draft of drafts) {
+    if (draft.kind === 'region') {
+      if (draft.wholePage) open = null;
+      joined.push(draft);
+      continue;
+    }
+    const isNote = draft.type === 'paragraph' && open !== null && draft.size < open.size * 0.9 && draft.size < bodySize * 0.95;
+    if (draft.type === 'caption' || isNote) {
+      joined.push(draft);
+      continue;
+    }
+    if (open && draft.type === 'paragraph' && draft.resumes &&
+      Math.max(open.size, draft.size) < Math.min(open.size, draft.size) * sizeTolerance(draft.rows[0]!.row)) {
+      const before = draftText(open);
+      const after = draftText(draft);
+      const lowercase = /^["'“‘(]?\p{Ll}/u.test(after);
+      const broken = /\p{L}[-\u2010\u00AD]$/u.test(before) && lowercase;
+      const unfinished = !endsSentence(before);
+      const flowsOn = open.full && !draft.indented && (unfinished || usesIndents);
+      if (broken || (unfinished && lowercase) || flowsOn) {
+        open.rows.push(...draft.rows);
+        open.full = draft.full;
+        continue;
+      }
+    }
+    joined.push(draft);
+    open = draft.type === 'heading' ? null : draft;
+  }
+  return joined;
+}
+
+type HeadingStyle = { size: number; draft: TextDraft };
+
+function markHeadings(drafts: readonly Draft[], bodySizeOf: (pageIndex: number) => number) {
+  const texts = drafts.filter((draft): draft is TextDraft => draft.kind === 'text');
+  const all = texts.map(draftText).join('');
+  const letters = all.replace(/[^\p{L}]/gu, '');
+  const capitals = letters.replace(/[^\p{Lu}]/gu, '');
+  const capsAreRare = capitals.length < letters.length * 0.3;
+  const boldLength = texts.reduce((total, draft) =>
+    total + draft.rows.reduce((sum, { row }) => sum + (row.bold ? row.text.length : 0), 0), 0);
+  const boldIsRare = boldLength < all.length * 0.5;
+
+  const styles: HeadingStyle[] = [];
+  for (const draft of texts) {
+    if (draft.type === 'caption') continue;
+    const text = draftText(draft);
+    const rows = draft.rows.map(({ row }) => row);
+    if (!/\p{L}|\d/u.test(text) || text.length > 200 || rows.length > 4) continue;
+    const body = bodySizeOf(draft.pageIndex);
+    const larger = isDisplaySize(rows[0]!, draft.size, body);
+    const short = text.length <= 120 && rows.length <= 2 && !/[.,;]$/.test(text);
+    const bold = boldIsRare && short && rows.every((row) => row.bold) && draft.size >= body * 0.95;
+    const named = short && draft.isolated && rows.length === 1 && draft.type === 'paragraph' &&
+      /^(?:chapter|part|book|section|appendix|prologue|epilogue|preface|introduction|abstract|references|contents)\b[^.!?]{0,60}$/i.test(text) &&
+      text.split(' ').length <= 6;
+    const words = text.replace(/[^\p{L}]/gu, '');
+    const capitalized = capsAreRare && short && draft.isolated && words.length >= 4 && words === words.toUpperCase() &&
+      words !== words.toLowerCase();
+    if (!larger && !bold && !named && !capitalized) continue;
+    if (draft.type === 'listItem' && !larger && !bold) continue;
+    draft.type = 'heading';
+    styles.push({ size: larger ? draft.size / body : 1, draft });
+  }
+
+  const sizes: number[] = [];
+  for (const { size } of [...styles].sort((a, b) => b.size - a.size)) {
+    if (sizes.length === 0 || size < sizes.at(-1)! * 0.93) sizes.push(size);
+  }
+  return new Map(styles.map(({ size, draft }) => {
+    const rank = sizes.findIndex((known) => size >= known * 0.93);
+    return [draft, Math.min(3, rank + 1) as 1 | 2 | 3];
+  }));
+}
+
+function buildText(draft: TextDraft, vocabulary: Vocabulary): TextBuilder {
+  const builder: TextBuilder = { text: '', sources: [] };
+  for (const { row, pageIndex } of draft.rows) {
+    let previous: Piece | undefined;
+    for (const piece of row.segments.flatMap(({ pieces }) => pieces)) {
+      if (piece.duplicate) continue;
+      let separator: '' | ' ' = ' ';
+      if (previous?.dropCap) {
+        separator = isWholeWord(previous.text.trim(), piece.text, vocabulary) ? ' ' : '';
+      } else if (previous) {
+        separator = needsSpace(previous, piece, Math.abs(piece.box[0] - previous.box[2])) ? ' ' : '';
+      } else if (/\p{L}[-\u2010\u00AD]\s*$/u.test(builder.text)) {
+        const trailing = builder.text.length - builder.text.trimEnd().length;
+        dropFromEnd(builder, trailing);
+        if (joinsWithoutHyphen(builder.text.split(' ').at(-1)!, row.text, vocabulary)) dropFromEnd(builder, 1);
+        separator = '';
+      }
+      appendText(builder, piece.text, separator, { pageIndex, bbox: piece.source });
+      previous = piece;
+    }
+    dropFromEnd(builder, builder.text.length - builder.text.trimEnd().length);
+  }
+  return builder;
+}
+
+function regionText(pieces: readonly Piece[]) {
+  return toRows(toSegments(pieces))
+    .map((row) => row.segments.map((segment) => toRowText(segment.pieces)).join('\t'))
+    .join('\n');
+}
+
+function toRowText(pieces: readonly Piece[]) {
+  const builder: TextBuilder = { text: '', sources: [] };
+  let previous: Piece | undefined;
+  for (const piece of pieces) {
+    if (piece.duplicate) continue;
+    const separator = previous && needsSpace(previous, piece, Math.abs(piece.box[0] - previous.box[2])) ? ' ' : '';
+    appendText(builder, piece.text, separator, { pageIndex: 0, bbox: piece.source });
+    previous = piece;
+  }
+  return builder.text.trim();
+}
+
+function averageConfidence(runs: readonly TextRun[]) {
+  const values = runs.flatMap(({ origin, confidence }) => origin === 'ocr' && confidence !== undefined ? [confidence] : []);
+  return values.length > 0 ? values.reduce((total, value) => total + value, 0) / values.length : null;
+}
+
+/** cyrb53, a small synchronous hash. It identifies a revision and is not used for security. */
+function hash(text: string) {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(16).padStart(14, '0');
+}
+
+function revisionOf(pages: readonly SourcePage[]) {
+  return `r${engineVersion}-${hash(pages.map((page) => hash(JSON.stringify(page))).join())}`;
+}
+
+const padding = 2;
+
+function padded(box: Box): Box {
+  return [box[0] - padding, box[1] - padding, box[2] + padding, box[3] + padding];
+}
+
+export function reconstruct(pages: SourcePage[]): ReflowDocument {
+  const prepared = pages.map(preparePage);
+  const digital = prepared.flatMap(({ pieces }) => pieces.filter(({ run }) => run.origin === 'digital'));
+  const recognized = prepared.flatMap(({ pieces }) => pieces.filter(({ run }) => run.origin === 'ocr'));
+  const digitalSize = findBodySize(digital);
+  const recognizedSize = findBodySize(recognized);
+  const bodySizes = new Map(prepared.map(({ page }) => [
+    page.pageIndex,
+    page.runs.filter(({ origin }) => origin === 'ocr').length > page.runs.length / 2 ? recognizedSize : digitalSize,
+  ]));
+  const bodySizeOf = (pageIndex: number) => bodySizes.get(pageIndex) ?? 12;
+
+  const pageSegments = prepared.map(({ page, frame, pieces }) =>
+    ({ pageIndex: page.pageIndex, frame, segments: toSegments(pieces) }));
+  const running = findRunningContent(pageSegments, digitalSize);
+
+  const coverage: PageCoverage[] = [];
+  const layouts = prepared.map((current, index) => {
+    const excluded = pageSegments[index]!.segments.flatMap((segment) => {
+      const reason = running.get(segment);
+      return reason ? segment.pieces.map((piece) => ({ piece, reason })) : [];
+    });
+    const removed = new Set(excluded.map(({ piece }) => piece));
+    const rest = current.pieces.filter((piece) => !removed.has(piece));
+    coverage.push({
+      pageIndex: current.page.pageIndex,
+      totalRuns: current.page.runs.length,
+      inBlocks: 0,
+      inRegions: 0,
+      excluded: excluded.map(({ piece, reason }) => ({ text: piece.run.text.trim(), bbox: piece.source, reason })),
+      warnings: [],
+    });
+    return layoutPage(current, rest, bodySizeOf(current.page.pageIndex));
+  });
+
+  const edges: ColumnEdges[] = layouts.flatMap(({ columns }) => columns.map((column) => column.edges));
+  const documentPitch = median(layouts.flatMap(({ columns }) => columns.flatMap(({ pitches }) => pitches)), 1.3);
+  const drafts: Draft[] = layouts.flatMap(({ columns, leftovers, whole }, index) => {
+    const { pageIndex } = prepared[index]!.page;
+    if (whole) return [{ kind: 'region' as const, region: whole, pageIndex, wholePage: true as const }];
+    return [
+      ...columns.flatMap((column) =>
+        readBlocks(column, settleEdges(column.edges, edges, bodySizeOf(pageIndex)), documentPitch, bodySizeOf(pageIndex))),
+      ...leftovers.map((region) => ({ kind: 'region' as const, region, pageIndex })),
+    ];
+  });
+
+  const levels = markHeadings(drafts, bodySizeOf);
+  const joined = joinInterrupted(drafts, digitalSize);
+  const vocabulary = buildVocabulary(joined.flatMap((draft) =>
+    draft.kind === 'text' ? draft.rows.map(({ row }) => row.text) : []));
+
+  const coverageOf = new Map(coverage.map((entry) => [entry.pageIndex, entry]));
+  const frameOf = new Map(prepared.map(({ page, frame }) => [page.pageIndex, frame]));
+  const counts = new Map<number, number>();
+  const nextId = (pageIndex: number) => {
+    const count = (counts.get(pageIndex) ?? 0) + 1;
+    counts.set(pageIndex, count);
+    return `p${pageIndex + 1}-b${count}`;
+  };
+
+  const blocks: Block[] = [];
+  for (const draft of joined) {
+    if (draft.kind === 'region') {
+      const { region, pageIndex } = draft;
+      const isPage = draft.wholePage === true;
+      coverageOf.get(pageIndex)!.inRegions += region.pieces.length;
+      blocks.push({
+        id: nextId(pageIndex),
+        type: 'region',
+        kind: isPage ? 'page' : region.kind,
+        extractedText: regionText(region.pieces),
+        sources: [{
+          pageIndex, start: 0, end: 0,
+          bbox: isPage ? wholePage : frameOf.get(pageIndex)!.toSource(padded(region.box)),
+        }],
+        origin: 'rendered-source',
+        confidence: null,
+      });
+      continue;
+    }
+    const runs: TextRun[] = [];
+    for (const { row, pageIndex } of draft.rows) {
+      const own = row.segments.flatMap(({ pieces }) => pieces.map(({ run }) => run));
+      coverageOf.get(pageIndex)!.inBlocks += own.length;
+      runs.push(...own);
+    }
+    const { text, sources } = buildText(draft, vocabulary);
+    // Runs of invisible characters are counted but leave nothing to read.
+    if (!text) continue;
+    const base = {
+      id: nextId(draft.pageIndex), text, sources,
+      origin: runs.some(({ origin }) => origin === 'ocr') ? 'ocr' as const : 'digital' as const,
+      confidence: averageConfidence(runs),
+    };
+    blocks.push(draft.type === 'heading'
+      ? { ...base, type: 'heading', level: levels.get(draft) ?? 3 }
+      : { ...base, type: draft.type });
+  }
+
+  for (const { page, warnings } of prepared) {
+    const entry = coverageOf.get(page.pageIndex)!;
+    entry.warnings = [...warnings];
+    if (entry.inBlocks + entry.inRegions + entry.excluded.length !== entry.totalRuns) {
+      throw new Error(`Page ${page.pageIndex + 1} lost text during reconstruction.`);
+    }
+  }
+  return { formatVersion: 1, revisionId: revisionOf(pages), blocks, coverage };
+}
