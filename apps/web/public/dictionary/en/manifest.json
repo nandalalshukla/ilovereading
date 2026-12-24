@@ -1,0 +1,1691 @@
+{
+ "format": 1,
+ "id": "oewn-2026-plus-en",
+ "language": "en",
+ "version": "2026.1",
+ "title": "Open English WordNet 2026+",
+ "source": {
+  "project": "https://github.com/globalwordnet/english-wordnet",
+  "release": "2026-edition",
+  "url": "https://github.com/globalwordnet/english-wordnet/releases/download/2026-edition/english-wordnet-2026-plus-json.zip",
+  "sha256": "28c4e69e6efa1754a4cf38e48520548cdd70a67371dbe82d83f9df0a9b5feae5"
+ },
+ "licence": {
+  "name": "CC BY 4.0 and the WordNet License",
+  "url": "https://creativecommons.org/licenses/by/4.0/",
+  "file": {
+   "path": "LICENSE.txt",
+   "bytes": 21695,
+   "sha256": "80f7dcb3deac8ff379737470471d2c363691851c811c135886b3bf38dd9b6a23"
+  }
+ },
+ "attribution": "Open English WordNet 2026 (en-word.net), copyright 2019-present the Open English WordNet Team, licensed under CC BY 4.0. Derived from WordNet 3.1, copyright 2011 by Princeton University.",
+ "changes": "Regrouped by word and compressed. Pronunciations, relations and identifiers are left out, and each sense lists at most 8 synonyms.",
+ "counts": {
+  "keys": 156223,
+  "headwords": 153943,
+  "senses": 212710,
+  "irregularForms": 4451
+ },
+ "shards": [
+  {
+   "first": "0",
+   "path": "shards/000-4dcd2f89.bin",
+   "bytes": 37414,
+   "rawBytes": 131474,
+   "sha256": "4dcd2f89ab4a09d9a3811657d76e6c74d31290484631011492be9397ac4518f6"
+  },
+  {
+   "first": "absolute pitch",
+   "path": "shards/001-da4a3c8d.bin",
+   "bytes": 39201,
+   "rawBytes": 131074,
+   "sha256": "da4a3c8d1ec38970e8aeb0ff6d8ecd0cec09f60eacd7d962f5e2169f476b4e64"
+  },
+  {
+   "first": "acidulousness",
+   "path": "shards/002-d6c942fd.bin",
+   "bytes": 40577,
+   "rawBytes": 131382,
+   "sha256": "d6c942fd86341e22bbf2ad13192887ed4b169a50bb72911181295ad466b985d3"
+  },
+  {
+   "first": "adjective pronoun",
+   "path": "shards/003-c07ec3d2.bin",
+   "bytes": 39329,
+   "rawBytes": 131333,
+   "sha256": "c07ec3d20177593c35d2c3f36fe2630d4a95a80a5dd0cf7787793d055bf604a2"
+  },
+  {
+   "first": "african holly",
+   "path": "shards/004-878bc7e2.bin",
+   "bytes": 39743,
+   "rawBytes": 131168,
+   "sha256": "878bc7e20713a4863288f82fe552382e8253cfcd0d3febf3843c98b7e30c0517"
+  },
+  {
+   "first": "al",
+   "path": "shards/005-13dba76c.bin",
+   "bytes": 37040,
+   "rawBytes": 131141,
+   "sha256": "13dba76ca43c17db7dcd88d782ca9d28bdaba476d55f4dbba646475b738fd854"
+  },
+  {
+   "first": "allamanda",
+   "path": "shards/006-46118a8a.bin",
+   "bytes": 39417,
+   "rawBytes": 131217,
+   "sha256": "46118a8a1ce11e3b233182055baecf15f51395981ba323bb9b4d0a6d4e78c80f"
+  },
+  {
+   "first": "ambrose bierce",
+   "path": "shards/007-29f14577.bin",
+   "bytes": 36071,
+   "rawBytes": 131287,
+   "sha256": "29f14577b1403f5b722abec0d47be45324a8e8eba27e09d062c777b0907faf97"
+  },
+  {
+   "first": "analyser",
+   "path": "shards/008-a89677f1.bin",
+   "bytes": 37490,
+   "rawBytes": 131178,
+   "sha256": "a89677f14add46e036391e6696bc65ea66ee7378ff3d459d4e3e2f8fa995d92a"
+  },
+  {
+   "first": "annexal",
+   "path": "shards/009-4d73fcf7.bin",
+   "bytes": 37079,
+   "rawBytes": 131167,
+   "sha256": "4d73fcf7afe6a98c45024b5f4ade256cfd39906624eaa011f8f00c997b29e6f3"
+  },
+  {
+   "first": "antonius",
+   "path": "shards/010-cfe08165.bin",
+   "bytes": 39793,
+   "rawBytes": 131084,
+   "sha256": "cfe0816584b0123a2d17bbff515faa7c81f65c43ba597a699175b7995ed68bae"
+  },
+  {
+   "first": "arab-israeli war",
+   "path": "shards/011-5e336b5b.bin",
+   "bytes": 36321,
+   "rawBytes": 131108,
+   "sha256": "5e336b5b9f5432137a12bffd3d708f925f98e2e8bab34da4a2b8c7c227885a81"
+  },
+  {
+   "first": "armored scale",
+   "path": "shards/012-77966c7a.bin",
+   "bytes": 38296,
+   "rawBytes": 131079,
+   "sha256": "77966c7a7efd0cc68d366e7c4309d16d26d89865efed485b4518750105484226"
+  },
+  {
+   "first": "ascomycetes",
+   "path": "shards/013-b29d362f.bin",
+   "bytes": 40549,
+   "rawBytes": 131299,
+   "sha256": "b29d362f5431dfc7e0e291c061c57a82b48a22d2d46f8decdfb8f5f2601fec0f"
+  },
+  {
+   "first": "atakapan language",
+   "path": "shards/014-913c455f.bin",
+   "bytes": 37713,
+   "rawBytes": 131324,
+   "sha256": "913c455f8ddffd920434fa0645da13160d4b967d4ec3b0cc740a20c5d69fa73d"
+  },
+  {
+   "first": "augustine of hippo",
+   "path": "shards/015-21dcc4dc.bin",
+   "bytes": 37337,
+   "rawBytes": 131076,
+   "sha256": "21dcc4dcca7e57a46bfdfa4641c43ecc9c2c340acafafa5709d56d8f5ca8314c"
+  },
+  {
+   "first": "az",
+   "path": "shards/016-e042c9a9.bin",
+   "bytes": 38805,
+   "rawBytes": 131174,
+   "sha256": "e042c9a92cbd0621bbcd388597d8cc5625ef293d181815644d43a28a9ae9860f"
+  },
+  {
+   "first": "bald-faced",
+   "path": "shards/017-2dc65b88.bin",
+   "bytes": 40252,
+   "rawBytes": 131295,
+   "sha256": "2dc65b8897851e6c63c4cefaeb138c339df98cdd7e23b41b5a67e2f4342143bb"
+  },
+  {
+   "first": "baron olivier of brighton",
+   "path": "shards/018-57b1e75e.bin",
+   "bytes": 38958,
+   "rawBytes": 131167,
+   "sha256": "57b1e75e4cae9fdacd2a1a901443f62cbbd65ed653aebaeb181d6dbbc3e23efd"
+  },
+  {
+   "first": "battler",
+   "path": "shards/019-a868f10c.bin",
+   "bytes": 42290,
+   "rawBytes": 131128,
+   "sha256": "a868f10c15b48e01e7ce85c43238f3af037d88fdd079d022416a111bb88b472b"
+  },
+  {
+   "first": "behaviouristic psychology",
+   "path": "shards/020-e0b3c64f.bin",
+   "bytes": 41278,
+   "rawBytes": 131344,
+   "sha256": "e0b3c64f5a5b8b17d99d8bbc0aef1c2466874c59621fca44dc234b6be05e4db0"
+  },
+  {
+   "first": "betrayal",
+   "path": "shards/021-9e450b3d.bin",
+   "bytes": 37114,
+   "rawBytes": 131172,
+   "sha256": "9e450b3d09437d37828f762b3f608ace0934fe6257e7b8427d6d8877334b77e1"
+  },
+  {
+   "first": "birch bark",
+   "path": "shards/022-9d0458b7.bin",
+   "bytes": 40480,
+   "rawBytes": 131240,
+   "sha256": "9d0458b7298ddb17e2af592a1e8b4da322a1cbfa06832ce46b0adfc18e549080"
+  },
+  {
+   "first": "blank revolver",
+   "path": "shards/023-79d595a4.bin",
+   "bytes": 40720,
+   "rawBytes": 131153,
+   "sha256": "79d595a4eb704731914aa5d20cdec4a46038348cebf1845aa9e507a4895c6425"
+  },
+  {
+   "first": "blue-pencilled",
+   "path": "shards/024-d3103d6b.bin",
+   "bytes": 41238,
+   "rawBytes": 131130,
+   "sha256": "d3103d6b7ec8b376230c6c068e16623f6b1356db858d244b8a7a55072ee0758f"
+  },
+  {
+   "first": "book of account",
+   "path": "shards/025-1c8eb317.bin",
+   "bytes": 40400,
+   "rawBytes": 131153,
+   "sha256": "1c8eb317623b0aa07ce0fc6adb01208b9452f10be9c4216aaeb56c99b43566de"
+  },
+  {
+   "first": "bpi",
+   "path": "shards/026-9406ce02.bin",
+   "bytes": 40117,
+   "rawBytes": 131163,
+   "sha256": "9406ce0231a58ee1f68a4673d84be354b188d1b367e43cfc653c758a34e28406"
+  },
+  {
+   "first": "bridecake",
+   "path": "shards/027-91d26493.bin",
+   "bytes": 40636,
+   "rawBytes": 131155,
+   "sha256": "91d264938987fe343c735a51b94bc3beee0774cb80e2cb7053a7d5102f323d96"
+  },
+  {
+   "first": "brusqueness",
+   "path": "shards/028-0c9eddfc.bin",
+   "bytes": 41720,
+   "rawBytes": 131741,
+   "sha256": "0c9eddfc47072d450f330ed33a1056a73eb9231a0630838aac7040ea1d251631"
+  },
+  {
+   "first": "burn bag",
+   "path": "shards/029-c4f752c0.bin",
+   "bytes": 41066,
+   "rawBytes": 131090,
+   "sha256": "c4f752c04377ce7989271429b202ec3595f9d0980e498a8a832a1b10e3a29331"
+  },
+  {
+   "first": "cacogenic",
+   "path": "shards/030-b1485cd3.bin",
+   "bytes": 38831,
+   "rawBytes": 131290,
+   "sha256": "b1485cd382f4e38eb6352797ea5359bd56d7f941867ce7ac93016e0017c8bbf4"
+  },
+  {
+   "first": "cambrian mountains",
+   "path": "shards/031-2713adfa.bin",
+   "bytes": 38362,
+   "rawBytes": 131251,
+   "sha256": "2713adfa95d8541bec9253f42804ce681fe670ec8a6fb6643d95039b9e896f8f"
+  },
+  {
+   "first": "capital of ghana",
+   "path": "shards/032-79a0b41f.bin",
+   "bytes": 37534,
+   "rawBytes": 131145,
+   "sha256": "79a0b41f17fdf58d5096a686a32ac8d5115c4ff456a69aaf572f45a9231cd8e5"
+  },
+  {
+   "first": "carl david anderson",
+   "path": "shards/033-f1ca02c8.bin",
+   "bytes": 40724,
+   "rawBytes": 131434,
+   "sha256": "f1ca02c8163d2a2b162ccfde054c2723ce0e4e174c8dc00fc4aeb1b5b530ee64"
+  },
+  {
+   "first": "cat and mouse",
+   "path": "shards/034-d89ee2cf.bin",
+   "bytes": 39307,
+   "rawBytes": 131237,
+   "sha256": "d89ee2cf836c770371c624b8e54aa389fe4b93f6dd96b4585940e7a26de6d68a"
+  },
+  {
+   "first": "cellulose xanthate",
+   "path": "shards/035-2616c2c6.bin",
+   "bytes": 36507,
+   "rawBytes": 131136,
+   "sha256": "2616c2c63974ddbdb32a65014f7c97f79e788ba46b397aa0ce5497f7bae11635"
+  },
+  {
+   "first": "chalk",
+   "path": "shards/036-c147b1c6.bin",
+   "bytes": 40857,
+   "rawBytes": 133289,
+   "sha256": "c147b1c6adeee3a8e0f50ab1c8d4e85939783eb7c4f72d48929bc740e73ee4e2"
+  },
+  {
+   "first": "check bit",
+   "path": "shards/037-9b9d737a.bin",
+   "bytes": 37455,
+   "rawBytes": 131207,
+   "sha256": "9b9d737a718c2db5a50e509fe23f8563906914a88bc2701ae4c63b618c9d3af8"
+  },
+  {
+   "first": "chinese revolution",
+   "path": "shards/038-6af753bd.bin",
+   "bytes": 38982,
+   "rawBytes": 131440,
+   "sha256": "6af753bd04194fdbf4162ab1c4fa99ce06d3df49a650fa15ad46bc9602b4554e"
+  },
+  {
+   "first": "church bell",
+   "path": "shards/039-880ff6e2.bin",
+   "bytes": 39178,
+   "rawBytes": 131629,
+   "sha256": "880ff6e28acf60c25f28f911fa2c2a52ea132d4a93338d8d7cca56912cbf66b9"
+  },
+  {
+   "first": "clashing",
+   "path": "shards/040-fe55a6c1.bin",
+   "bytes": 39115,
+   "rawBytes": 131141,
+   "sha256": "fe55a6c15a86cc6dcf06e9b73bd5713bdfb4796a9e50e9945c05858e01745fae"
+  },
+  {
+   "first": "clock time",
+   "path": "shards/041-c901fe2d.bin",
+   "bytes": 40201,
+   "rawBytes": 131187,
+   "sha256": "c901fe2d7fed0b99f39377d3d3dacfcae1ec5eec8ed6b2aa9eb421d2b2ff003f"
+  },
+  {
+   "first": "coconut",
+   "path": "shards/042-359f330d.bin",
+   "bytes": 36817,
+   "rawBytes": 131187,
+   "sha256": "359f330d295f42db13a2f061f0040d5684d2a644b9e6b0ea4c61420b84531b46"
+  },
+  {
+   "first": "colourize",
+   "path": "shards/043-dca93d35.bin",
+   "bytes": 40503,
+   "rawBytes": 131150,
+   "sha256": "dca93d3504588df6228bffc39a139e46834bd7a803c66662f40b470a95731ca1"
+  },
+  {
+   "first": "common stock equivalent",
+   "path": "shards/044-36a60090.bin",
+   "bytes": 38435,
+   "rawBytes": 131092,
+   "sha256": "36a600903cc18e42fd65ef4cf8d5e9d49510a12b7244cfa2308a7d8e5d4c829b"
+  },
+  {
+   "first": "conceptualize",
+   "path": "shards/045-e754feac.bin",
+   "bytes": 39004,
+   "rawBytes": 131191,
+   "sha256": "e754feacc4e413f00d24510e14f2e5d82c8ba50af95165396f794277a1d4defb"
+  },
+  {
+   "first": "connubially",
+   "path": "shards/046-fbe286d6.bin",
+   "bytes": 40330,
+   "rawBytes": 131787,
+   "sha256": "fbe286d6b1ece1ac542701b0a69d4e2eecf207d7f93f668b149a95635b45762a"
+  },
+  {
+   "first": "contrive",
+   "path": "shards/047-a54c1291.bin",
+   "bytes": 40101,
+   "rawBytes": 131206,
+   "sha256": "a54c1291af51d9200aff34aa396e895ea6fb5b8070a985ef5edba19f61bcb933"
+  },
+  {
+   "first": "cornish language",
+   "path": "shards/048-9da273e9.bin",
+   "bytes": 38721,
+   "rawBytes": 131076,
+   "sha256": "9da273e9d88ddb268142d5345df438d8062de53bc947877a77a343c5cb9d038a"
+  },
+  {
+   "first": "countersuit",
+   "path": "shards/049-23b44f1a.bin",
+   "bytes": 40855,
+   "rawBytes": 131595,
+   "sha256": "23b44f1a647b4736aec3c932333b6259fdfaef382a741515673771ab7d594954"
+  },
+  {
+   "first": "credit account",
+   "path": "shards/050-bf9b4c54.bin",
+   "bytes": 40582,
+   "rawBytes": 131496,
+   "sha256": "bf9b4c543039ac8fcef959bdd82bf9a2db0f25313d0dd6c733550530b44df81a"
+  },
+  {
+   "first": "cruise control",
+   "path": "shards/051-139af231.bin",
+   "bytes": 40342,
+   "rawBytes": 131129,
+   "sha256": "139af2312b682a428b416e82d3bd7afec74ced246a7ff15698a9fceb928c03cc"
+  },
+  {
+   "first": "curtain ring",
+   "path": "shards/052-917a67be.bin",
+   "bytes": 38875,
+   "rawBytes": 131087,
+   "sha256": "917a67be9660f08e4d24b9ea5104dacc8daa5bb57f1a4ae73b8a4e47297864cb"
+  },
+  {
+   "first": "dactylis glomerata",
+   "path": "shards/053-6964148c.bin",
+   "bytes": 40122,
+   "rawBytes": 131122,
+   "sha256": "6964148c5c54e403ee47d6147cd5cc19f40dda762ca7aa761d8bfd6c5ae4683d"
+  },
+  {
+   "first": "dayboy",
+   "path": "shards/054-65f92f6c.bin",
+   "bytes": 40377,
+   "rawBytes": 131282,
+   "sha256": "65f92f6ccbc0a1c07a02d987c878cec67247214113701dff07ba6c425c7a6960"
+  },
+  {
+   "first": "deductive",
+   "path": "shards/055-cea8250a.bin",
+   "bytes": 39922,
+   "rawBytes": 131152,
+   "sha256": "cea8250acbcf7c55f8c0d2d8b2a7fbebbd940a5ebb23efbf4d30e4ce46cf9d2f"
+  },
+  {
+   "first": "demonic",
+   "path": "shards/056-7aab2b53.bin",
+   "bytes": 37179,
+   "rawBytes": 131166,
+   "sha256": "7aab2b534842831f3e178f696fe03920cb9c5c59c9a9934f38ca469801966fab"
+  },
+  {
+   "first": "desexualise",
+   "path": "shards/057-9363908a.bin",
+   "bytes": 40236,
+   "rawBytes": 131192,
+   "sha256": "9363908ab3ebd322e86ba4866bc33dd92a37e5415006083ccd6386a7ade4a27b"
+  },
+  {
+   "first": "dianthus gratianopolitanus",
+   "path": "shards/058-474152d5.bin",
+   "bytes": 39499,
+   "rawBytes": 131196,
+   "sha256": "474152d5e6d89ec20d7b8fef9e0af2003d56c1aceb14c2f119e64ff040003819"
+  },
+  {
+   "first": "diplomate",
+   "path": "shards/059-bbb04cfd.bin",
+   "bytes": 39238,
+   "rawBytes": 131140,
+   "sha256": "bbb04cfd505c3a014c319c14e3d33017adabf317e0f033b31ef0c9962a452aed"
+  },
+  {
+   "first": "disjointed",
+   "path": "shards/060-ee8b0fa4.bin",
+   "bytes": 40339,
+   "rawBytes": 131282,
+   "sha256": "ee8b0fa4b58fedcb892ce3d51004182683264d5069547e574f40dd5d017c23c9"
+  },
+  {
+   "first": "division chlorophyta",
+   "path": "shards/061-718baabb.bin",
+   "bytes": 40621,
+   "rawBytes": 131094,
+   "sha256": "718baabb51e00f2c45f986900da78f17a58b67b587d8ed0a7dc3cad2f3687a55"
+  },
+  {
+   "first": "dostoevsky",
+   "path": "shards/062-7162b492.bin",
+   "bytes": 39204,
+   "rawBytes": 131075,
+   "sha256": "7162b492be5ff2c9325a7fa478c2cd8e6f8f8dc37706572a8600623f4a35a0cc"
+  },
+  {
+   "first": "dred scott",
+   "path": "shards/063-1b8746e5.bin",
+   "bytes": 42749,
+   "rawBytes": 132898,
+   "sha256": "1b8746e5ef86c2f4b01a83487ab46aa7598dc7872687eeb668a6a9b54fd17577"
+  },
+  {
+   "first": "dull-purple",
+   "path": "shards/064-b397c717.bin",
+   "bytes": 40669,
+   "rawBytes": 131530,
+   "sha256": "b397c7173bd2e3390dcac086481ff2d9e0701af133265b7851f4ae70f27a7120"
+  },
+  {
+   "first": "eastern catholicism",
+   "path": "shards/065-d41f0109.bin",
+   "bytes": 38273,
+   "rawBytes": 131201,
+   "sha256": "d41f01094224e190d2609988b58208c962c4cdb206c8b52a7c3038927aeca43a"
+  },
+  {
+   "first": "efficaciously",
+   "path": "shards/066-03e2a881.bin",
+   "bytes": 36806,
+   "rawBytes": 131650,
+   "sha256": "03e2a881d405cb86699de5faf01c1b69471ffd17dbdc82ebcddb7f1ba64956cb"
+  },
+  {
+   "first": "element 104",
+   "path": "shards/067-1fee6ab9.bin",
+   "bytes": 41409,
+   "rawBytes": 131138,
+   "sha256": "1fee6ab966c9de3c70947613d7b4a8daae2197c427d726c6fc77f64ac8b461db"
+  },
+  {
+   "first": "enchantingly",
+   "path": "shards/068-cfcb7234.bin",
+   "bytes": 40581,
+   "rawBytes": 131107,
+   "sha256": "cfcb7234ffe846d00d41eb737b92b21ce5b458722685f9feea7affc241b2031b"
+  },
+  {
+   "first": "entrancing",
+   "path": "shards/069-5df657bb.bin",
+   "bytes": 38586,
+   "rawBytes": 131153,
+   "sha256": "5df657bbc398148760e1edf164f90c2eae2878f102fd0225a5439f1a0b661f94"
+  },
+  {
+   "first": "erode",
+   "path": "shards/070-4a1d3b6b.bin",
+   "bytes": 38858,
+   "rawBytes": 131109,
+   "sha256": "4a1d3b6b05e0ee976e55500fff15f711b4c077947b68a6410fcd0e15dfcdd030"
+  },
+  {
+   "first": "euphorbia",
+   "path": "shards/071-cfaab750.bin",
+   "bytes": 40947,
+   "rawBytes": 131308,
+   "sha256": "cfaab7505fe7630d0e6a82b2ca44ac8a1c28a5e418de8710a5afcb953ba0498e"
+  },
+  {
+   "first": "executability",
+   "path": "shards/072-8a548fc9.bin",
+   "bytes": 39946,
+   "rawBytes": 131178,
+   "sha256": "8a548fc95c29146937a8c6969e91a252633db508426bdd80be25f1acf1274fe6"
+  },
+  {
+   "first": "extrapolate",
+   "path": "shards/073-f0634178.bin",
+   "bytes": 41110,
+   "rawBytes": 131171,
+   "sha256": "f0634178753e5f0acda9a5ad48788f2829264aab85414ad08a4e7a52f65cb205"
+  },
+  {
+   "first": "false dragonhead",
+   "path": "shards/074-97fb5750.bin",
+   "bytes": 32095,
+   "rawBytes": 131145,
+   "sha256": "97fb57505cb1404ed276bb03da933344e9b8a5996e754bbdbcf843961c557a1a"
+  },
+  {
+   "first": "family oxyuridae",
+   "path": "shards/075-c23b27d8.bin",
+   "bytes": 37377,
+   "rawBytes": 131311,
+   "sha256": "c23b27d8d8213fee181b226e6aadcfd119e9807ea2b0518481b8b53432cd31b3"
+  },
+  {
+   "first": "fathomable",
+   "path": "shards/076-cea1ec30.bin",
+   "bytes": 38408,
+   "rawBytes": 131179,
+   "sha256": "cea1ec30a2af29e39904fba7f403d24a249c03ba819c6f9e53c8c952805749c9"
+  },
+  {
+   "first": "fervency",
+   "path": "shards/077-1689189f.bin",
+   "bytes": 39369,
+   "rawBytes": 131206,
+   "sha256": "1689189f4c68b6a60818d7b586f2e62331f4747175fadf6de2553427ee667364"
+  },
+  {
+   "first": "financial statement",
+   "path": "shards/078-d123e8fd.bin",
+   "bytes": 40536,
+   "rawBytes": 131079,
+   "sha256": "d123e8fd97e55aa89bcf60ab082a7ca1191a1ba10d3435a3d2c8c14774846cfb"
+  },
+  {
+   "first": "flabby",
+   "path": "shards/079-f4c26961.bin",
+   "bytes": 41048,
+   "rawBytes": 132808,
+   "sha256": "f4c26961e83566cb45158f69bb4af53a5b21a42e7e616b5676780d2d25822394"
+  },
+  {
+   "first": "flow away",
+   "path": "shards/080-51e83512.bin",
+   "bytes": 39745,
+   "rawBytes": 131181,
+   "sha256": "51e83512fcd622a169ccbef579a09ac0123ba373fefb47c198b7e42e6a71655e"
+  },
+  {
+   "first": "foray into",
+   "path": "shards/081-7e175604.bin",
+   "bytes": 39666,
+   "rawBytes": 131253,
+   "sha256": "7e175604ddd6d08ed8465eb23ce093fc132037b1e9a11bb154d7d2bdab156881"
+  },
+  {
+   "first": "fourteen",
+   "path": "shards/082-3ad77633.bin",
+   "bytes": 39914,
+   "rawBytes": 131149,
+   "sha256": "3ad77633ba14f22bcce9561e26577d715b4eae688ec9f54340ab064ca264722c"
+  },
+  {
+   "first": "fret",
+   "path": "shards/083-1445bf8d.bin",
+   "bytes": 40874,
+   "rawBytes": 131078,
+   "sha256": "1445bf8d1efc11866c4e24684c6dc8e50274a5b9fe6b84075fdc6099d7d044eb"
+  },
+  {
+   "first": "fund raise",
+   "path": "shards/084-8fa046ac.bin",
+   "bytes": 40819,
+   "rawBytes": 131291,
+   "sha256": "8fa046ac47c69773232a7ca0b63a50ccb985e9aaa38db6dadcfbcef1ae578889"
+  },
+  {
+   "first": "gangly",
+   "path": "shards/085-b7194118.bin",
+   "bytes": 39533,
+   "rawBytes": 131228,
+   "sha256": "b71941180ec925707eeac353d2d6e9ef729b8492f0c4076015e336803b30997f"
+  },
+  {
+   "first": "generalship",
+   "path": "shards/086-d15e0d3d.bin",
+   "bytes": 33278,
+   "rawBytes": 131104,
+   "sha256": "d15e0d3d845971bfb5bfa4c0e6ccc77a7d6e71d670a2159f07f5c682ed2088c2"
+  },
+  {
+   "first": "genus cepphus",
+   "path": "shards/087-9b3a5996.bin",
+   "bytes": 30615,
+   "rawBytes": 131137,
+   "sha256": "9b3a599600ebd663610686d7fc2c6f9bd39fac91d6cdcf1825f58d3af67400da"
+  },
+  {
+   "first": "genus hypsiprymnodon",
+   "path": "shards/088-d746b9f5.bin",
+   "bytes": 30524,
+   "rawBytes": 131171,
+   "sha256": "d746b9f586b5cd9029f213c5fe2c47f52221a015423a2222f52be1541929c52f"
+  },
+  {
+   "first": "genus porphyrio",
+   "path": "shards/089-e334c3e7.bin",
+   "bytes": 32262,
+   "rawBytes": 132298,
+   "sha256": "e334c3e7c5f988eba623dca2c7f48208fda47be404b1fb0f06872ce60e71ec6d"
+  },
+  {
+   "first": "george armstrong custer",
+   "path": "shards/090-cb2c3b3d.bin",
+   "bytes": 40312,
+   "rawBytes": 131564,
+   "sha256": "cb2c3b3d7282936ea8f67127c28b9ab8e3dd244985982740cd020afb3dfd01d8"
+  },
+  {
+   "first": "gin and it",
+   "path": "shards/091-69eaea0f.bin",
+   "bytes": 39395,
+   "rawBytes": 131228,
+   "sha256": "69eaea0f1fb14a53e508c9ab9195226fbd6e323319c7e113c8e2d04dacad8f5b"
+  },
+  {
+   "first": "glycolysis",
+   "path": "shards/092-921c02ba.bin",
+   "bytes": 41215,
+   "rawBytes": 131162,
+   "sha256": "921c02bafbb746bafb99b2ea0fc6fb06ffb216c623f2c20e2595b57c5b70b2ca"
+  },
+  {
+   "first": "gooseneck loosestrife",
+   "path": "shards/093-83666ab8.bin",
+   "bytes": 39257,
+   "rawBytes": 131129,
+   "sha256": "83666ab802912e60c1439e19e3b38dd0d49e06bae926f74cd2e979af1e2b3bbd"
+  },
+  {
+   "first": "gravimetric analysis",
+   "path": "shards/094-bdcd2fd4.bin",
+   "bytes": 40299,
+   "rawBytes": 131372,
+   "sha256": "bdcd2fd4508baffb999c9debbeec00e8a9f2427d37b08832e1ce273c3a805453"
+  },
+  {
+   "first": "groined vault",
+   "path": "shards/095-2774e638.bin",
+   "bytes": 41294,
+   "rawBytes": 131178,
+   "sha256": "2774e6385dc9e12906127b1364c6b128ea24114610ce7a583b1732bb8427d13e"
+  },
+  {
+   "first": "gusset",
+   "path": "shards/096-4b0b6beb.bin",
+   "bytes": 39586,
+   "rawBytes": 131183,
+   "sha256": "4b0b6beb9a860b75f8a3ea73ceb666a8a297017946f043cf813fbafe64849ef9"
+  },
+  {
+   "first": "halle",
+   "path": "shards/097-6d660a1a.bin",
+   "bytes": 40474,
+   "rawBytes": 131174,
+   "sha256": "6d660a1ad5607d550c818afa25be17e0aca7a5b6e0aa3b6c0f669398f2ed03c1"
+  },
+  {
+   "first": "harness",
+   "path": "shards/098-207c98f3.bin",
+   "bytes": 41395,
+   "rawBytes": 131132,
+   "sha256": "207c98f30aeedcbc70657b553d71367e53b53164d4bd98627e07f3be1f42c8ac"
+  },
+  {
+   "first": "heartstrings",
+   "path": "shards/099-eaea4f52.bin",
+   "bytes": 39280,
+   "rawBytes": 131099,
+   "sha256": "eaea4f52b46f72c26b2c6768375eca220a6cc08f2779321d1993d0a4ed3f8259"
+  },
+  {
+   "first": "henry fielding",
+   "path": "shards/100-1fe31c7e.bin",
+   "bytes": 38153,
+   "rawBytes": 131093,
+   "sha256": "1fe31c7e3f9cd51a4f6f1433c07c4bd56aad70a23e15f245891011aeea5b64e8"
+  },
+  {
+   "first": "high tech",
+   "path": "shards/101-e8fe7042.bin",
+   "bytes": 40495,
+   "rawBytes": 131141,
+   "sha256": "e8fe7042cbebfccc4e329d15a9f42fa27202440baeba44b113d44eed3999064c"
+  },
+  {
+   "first": "hold over",
+   "path": "shards/102-1d454b28.bin",
+   "bytes": 39989,
+   "rawBytes": 131210,
+   "sha256": "1d454b2851185fd0579ac62d7b671a17437ad2854bfb95782c0054b8856a676c"
+  },
+  {
+   "first": "horn of plenty",
+   "path": "shards/103-449bc4b7.bin",
+   "bytes": 39547,
+   "rawBytes": 131181,
+   "sha256": "449bc4b70367c04bc8e19b1d37c5ca30cfa3bec3f0a1ff88cd600b68a4c98d36"
+  },
+  {
+   "first": "humanities",
+   "path": "shards/104-aba6afcc.bin",
+   "bytes": 37402,
+   "rawBytes": 131072,
+   "sha256": "aba6afcc0ad745247f8997855c30f65688e71a4441c54d8f1fc8cff07ff0c595"
+  },
+  {
+   "first": "hyperfine",
+   "path": "shards/105-ad6bc4ab.bin",
+   "bytes": 37378,
+   "rawBytes": 131104,
+   "sha256": "ad6bc4abfda2f9513ae5d47de87474c5bd4557646ee7ba5f72b052e66b454ef5"
+  },
+  {
+   "first": "ignorantness",
+   "path": "shards/106-bafe39d0.bin",
+   "bytes": 39034,
+   "rawBytes": 131129,
+   "sha256": "bafe39d026a2e3e70128b80599de63c4c4a29101c520f0f27cb27eed2423f9e9"
+  },
+  {
+   "first": "important person",
+   "path": "shards/107-c2774579.bin",
+   "bytes": 39859,
+   "rawBytes": 131097,
+   "sha256": "c27745792274aeba79235f7a47b0bbfcea9d9d1cd2d012ce77eea8718f8bd577"
+  },
+  {
+   "first": "incontrovertible",
+   "path": "shards/108-44c6464a.bin",
+   "bytes": 39011,
+   "rawBytes": 131297,
+   "sha256": "44c6464a9072b1cdf4594859546958d12beb1290d857896a0488e8f61c911576"
+  },
+  {
+   "first": "inexplicitness",
+   "path": "shards/109-256528d2.bin",
+   "bytes": 41329,
+   "rawBytes": 131851,
+   "sha256": "256528d24c8243a6bf516f972d58ce1cdcc737f122c9f01c51145672a7645803"
+  },
+  {
+   "first": "inside caliper",
+   "path": "shards/110-3112fcc6.bin",
+   "bytes": 38062,
+   "rawBytes": 131112,
+   "sha256": "3112fcc6ee25f73f970a3ed584fc6401f6decb1328e0acfa0dcb2b78f9bb1578"
+  },
+  {
+   "first": "internationale",
+   "path": "shards/111-d41a139b.bin",
+   "bytes": 39300,
+   "rawBytes": 131296,
+   "sha256": "d41a139bd388c458bc92b840f4ed160c8b1aa34d86e63227f8aee67a1e4843e3"
+  },
+  {
+   "first": "iris cristata",
+   "path": "shards/112-51fb1219.bin",
+   "bytes": 38639,
+   "rawBytes": 131323,
+   "sha256": "51fb1219a2cdbb3f77fd1b34c82da3e8aa2e93e7c12fa2af66cf6f33f3f8d555"
+  },
+  {
+   "first": "j.r.r. tolkien",
+   "path": "shards/113-d7884dbd.bin",
+   "bytes": 38711,
+   "rawBytes": 131195,
+   "sha256": "d7884dbdad070b516e7459e82e28423d23138f9e8b36e019f7fc0fc583b98c80"
+  },
+  {
+   "first": "jefferson davis' birthday",
+   "path": "shards/114-af3734d3.bin",
+   "bytes": 39975,
+   "rawBytes": 131131,
+   "sha256": "af3734d357596d6478d14d539b4d646fdd0b6af56dc1b32eec39af0ad1213116"
+  },
+  {
+   "first": "jons jakob berzelius",
+   "path": "shards/115-326afd9a.bin",
+   "bytes": 39313,
+   "rawBytes": 131085,
+   "sha256": "326afd9a88ba70c9daa522f5c145c029271d5ac471c524fb390c5ca606d4d7d2"
+  },
+  {
+   "first": "kamarupan",
+   "path": "shards/116-1aad91cd.bin",
+   "bytes": 38471,
+   "rawBytes": 131323,
+   "sha256": "1aad91cd578df7785fb70304dfd50c22d9aa8455e7d4e4b59c52d950cc1879b7"
+  },
+  {
+   "first": "kick back",
+   "path": "shards/117-98bb8959.bin",
+   "bytes": 41234,
+   "rawBytes": 131472,
+   "sha256": "98bb8959ae47ae415bba0068b8a59d3037b698e16f9f0a91f89263d61e0885d3"
+  },
+  {
+   "first": "kola language",
+   "path": "shards/118-ce1e30e0.bin",
+   "bytes": 38522,
+   "rawBytes": 131141,
+   "sha256": "ce1e30e0f7b627975d2b344858d66782966904c24e2d43829ca9401c86dd017e"
+  },
+  {
+   "first": "lake constance",
+   "path": "shards/119-b621b69d.bin",
+   "bytes": 39583,
+   "rawBytes": 131119,
+   "sha256": "b621b69d4b493cd0a0a277b54d934c5b112068098ab9a72b068b47259954d869"
+  },
+  {
+   "first": "lateness",
+   "path": "shards/120-38e88659.bin",
+   "bytes": 40916,
+   "rawBytes": 131075,
+   "sha256": "38e88659a5264dd173f9cdac68392b0af7b3f1d9a5dcbbc9a86a606102e967b1"
+  },
+  {
+   "first": "leave alone",
+   "path": "shards/121-d0c350b9.bin",
+   "bytes": 39826,
+   "rawBytes": 131091,
+   "sha256": "d0c350b9299c1e484dd28f1624828403c831907cc4e8a869012184f4b6e8e3d7"
+  },
+  {
+   "first": "lethal dose",
+   "path": "shards/122-1918698d.bin",
+   "bytes": 39689,
+   "rawBytes": 131499,
+   "sha256": "1918698d641ee48be7829e09bc18bffac8d8792c880b54f64a64e2a57a48256a"
+  },
+  {
+   "first": "lightweight",
+   "path": "shards/123-7d7c5df5.bin",
+   "bytes": 38755,
+   "rawBytes": 131174,
+   "sha256": "7d7c5df5a04e13a5e5a8c7c50c0f3620a197129d063f41e304b36cf695afd10e"
+  },
+  {
+   "first": "listen",
+   "path": "shards/124-24f424d4.bin",
+   "bytes": 39786,
+   "rawBytes": 131248,
+   "sha256": "24f424d40a1b41189af3d34ea8e097a77bcdac7312882254fb920dfff44186d9"
+  },
+  {
+   "first": "logicalness",
+   "path": "shards/125-01698070.bin",
+   "bytes": 40600,
+   "rawBytes": 131100,
+   "sha256": "0169807094db7a9daf36c412c882c1e224dbc7d9031f9b862141be1f9d06dcd6"
+  },
+  {
+   "first": "love-lies-bleeding",
+   "path": "shards/126-230033aa.bin",
+   "bytes": 40067,
+   "rawBytes": 131219,
+   "sha256": "230033aaed220544efcd41c66c744f6d059e28b418b08af6b5cc1ab65890e690"
+  },
+  {
+   "first": "lymantriid",
+   "path": "shards/127-491156fd.bin",
+   "bytes": 39000,
+   "rawBytes": 131082,
+   "sha256": "491156fdb80ef36628ff5aed4eb97e3628be54bef2f83e80697e5045dbc2b60c"
+  },
+  {
+   "first": "maiden aunt",
+   "path": "shards/128-12ec9611.bin",
+   "bytes": 40664,
+   "rawBytes": 131286,
+   "sha256": "12ec961187237490af62512b79fc4f7db550d7eee28aca97f9d76979689f3133"
+  },
+  {
+   "first": "mandage",
+   "path": "shards/129-b931250a.bin",
+   "bytes": 38575,
+   "rawBytes": 131106,
+   "sha256": "b931250a50c2076157ae86bf5c7a6985e71803c13212c0d52140128658ecbcee"
+  },
+  {
+   "first": "market capitalisation",
+   "path": "shards/130-06dbae2c.bin",
+   "bytes": 39053,
+   "rawBytes": 131225,
+   "sha256": "06dbae2c439033731ba83c2066a24cefe58c7e1790d8977f0d12ce84d415ff2c"
+  },
+  {
+   "first": "mathias",
+   "path": "shards/131-ea9dcc55.bin",
+   "bytes": 38828,
+   "rawBytes": 131338,
+   "sha256": "ea9dcc559895676b60f6a54d026f923fe96460f616fa0de58dd6f5be95874c87"
+  },
+  {
+   "first": "medium frequency",
+   "path": "shards/132-77b60dba.bin",
+   "bytes": 39546,
+   "rawBytes": 131170,
+   "sha256": "77b60dbad9cc29832e5f21505aff597c8e437cba545f6597c860d37044067c13"
+  },
+  {
+   "first": "meriones",
+   "path": "shards/133-4b90f936.bin",
+   "bytes": 37013,
+   "rawBytes": 131200,
+   "sha256": "4b90f93662aead3c2b1842d14c367ff1768a192d211b0bd6322e8cbd640071b6"
+  },
+  {
+   "first": "microsporangia",
+   "path": "shards/134-28deb287.bin",
+   "bytes": 38963,
+   "rawBytes": 131252,
+   "sha256": "28deb2878cb74b0b305c1a6d2ffbba1100b58c16bab2b9f9c6b3c8e969e47d5c"
+  },
+  {
+   "first": "minor expense",
+   "path": "shards/135-b75fceb1.bin",
+   "bytes": 38974,
+   "rawBytes": 131127,
+   "sha256": "b75fceb1e984262e44d9559ae9f7ec9e6bc03c7ec3ff698543d63b89e6e275d6"
+  },
+  {
+   "first": "modishly",
+   "path": "shards/136-bba3477e.bin",
+   "bytes": 39432,
+   "rawBytes": 131128,
+   "sha256": "bba3477e4c0efece77279c02e4f1a6d70d8b4a0001966751431fa24891c537ac"
+  },
+  {
+   "first": "moorwort",
+   "path": "shards/137-da4b876c.bin",
+   "bytes": 40383,
+   "rawBytes": 131592,
+   "sha256": "da4b876cab180be9ce999f63c8c3ad5045159a959ccd747e465707a27a77ec02"
+  },
+  {
+   "first": "mouth bow",
+   "path": "shards/138-45506861.bin",
+   "bytes": 38672,
+   "rawBytes": 131139,
+   "sha256": "45506861e849bbfc70a31dc96a372b98e5b906153778e9201f3a60955d80a16a"
+  },
+  {
+   "first": "musculus articularis cubiti",
+   "path": "shards/139-678a10d1.bin",
+   "bytes": 37992,
+   "rawBytes": 131126,
+   "sha256": "678a10d174b5c56c13fd67a20c6c50c0004ca68bfe48e7e3a7c3e01fc1c971ae"
+  },
+  {
+   "first": "nalfon",
+   "path": "shards/140-0d983027.bin",
+   "bytes": 39904,
+   "rawBytes": 131425,
+   "sha256": "0d9830278dc7dd37968490eed493add4af945ccaebb11794a8c56d8d68ce7ceb"
+  },
+  {
+   "first": "necessary",
+   "path": "shards/141-a1d3ac73.bin",
+   "bytes": 38455,
+   "rawBytes": 131265,
+   "sha256": "a1d3ac7366fea7ae121b1c2fe3930cc33ed526c411e67409536a05da983f4dd0"
+  },
+  {
+   "first": "neutered",
+   "path": "shards/142-a57a640a.bin",
+   "bytes": 38302,
+   "rawBytes": 131215,
+   "sha256": "a57a640aa28abbc81947c800f7f0da6b5c6d57ebbb4a70e1b5d528afe68dcbbc"
+  },
+  {
+   "first": "nitro group",
+   "path": "shards/143-b4b2e2a3.bin",
+   "bytes": 37640,
+   "rawBytes": 131253,
+   "sha256": "b4b2e2a3e928a6f1587c22f58764e72c36882c4c5edcb1908b32ba3dd4c4bbfe"
+  },
+  {
+   "first": "normalizer",
+   "path": "shards/144-3570d3a5.bin",
+   "bytes": 39110,
+   "rawBytes": 131122,
+   "sha256": "3570d3a53b0cfeff25a60c2afaf8759649611796818240b0621113ceb9c470a9"
+  },
+  {
+   "first": "nutrify",
+   "path": "shards/145-9fa80c30.bin",
+   "bytes": 40792,
+   "rawBytes": 131936,
+   "sha256": "9fa80c3075142032810fb55f2423a33497e2aaa6efc8285d8b7b607019c41f41"
+  },
+  {
+   "first": "off and on",
+   "path": "shards/146-55378416.bin",
+   "bytes": 38505,
+   "rawBytes": 131188,
+   "sha256": "55378416cf0deb0636d0e023784a3ef8de1361854e57b07623a1734c535367c7"
+  },
+  {
+   "first": "on-the-spot",
+   "path": "shards/147-dd57ea5c.bin",
+   "bytes": 39572,
+   "rawBytes": 131262,
+   "sha256": "dd57ea5c796e4fd635546a7b8f99779dd03ad184c9c843143215aa34cfc3c7d1"
+  },
+  {
+   "first": "orange yellow",
+   "path": "shards/148-5e051c5f.bin",
+   "bytes": 37273,
+   "rawBytes": 131123,
+   "sha256": "5e051c5fa388ca10c59bf51ee70a5f1867714d32a77f82490e9b3b0f6db53a37"
+  },
+  {
+   "first": "ornithopod",
+   "path": "shards/149-524c61bc.bin",
+   "bytes": 39826,
+   "rawBytes": 131137,
+   "sha256": "524c61bcd28b906f5a0c66490b24c1c6ca5d1f4c6320c19bcc46af3a03738e78"
+  },
+  {
+   "first": "oven thermometer",
+   "path": "shards/150-03242945.bin",
+   "bytes": 39013,
+   "rawBytes": 131156,
+   "sha256": "03242945e964aa9567a28c0560e2d412f338b452ba3fa3dd5cc4f1e0c3c40c96"
+  },
+  {
+   "first": "pact",
+   "path": "shards/151-c11935d7.bin",
+   "bytes": 38756,
+   "rawBytes": 131171,
+   "sha256": "c11935d79002f1e015ca0d94b1c725e5ec7c32357e26fe0bb73e8509a5b9be8c"
+  },
+  {
+   "first": "papaya",
+   "path": "shards/152-d3938218.bin",
+   "bytes": 38128,
+   "rawBytes": 131267,
+   "sha256": "d39382180947e9fd5f17995787f9c584510a6fda5665e615405cbffdc9e075d4"
+  },
+  {
+   "first": "particulate radiation",
+   "path": "shards/153-7f4ebde5.bin",
+   "bytes": 40160,
+   "rawBytes": 131282,
+   "sha256": "7f4ebde533047e9969b0285db7affcfde25929d9c743a5de25938509dd2da732"
+  },
+  {
+   "first": "pct",
+   "path": "shards/154-d466878c.bin",
+   "bytes": 40262,
+   "rawBytes": 131107,
+   "sha256": "d466878c440ef9f30fc313077f76cbc20c362e9ac95f7504b54cce35f1618997"
+  },
+  {
+   "first": "people of colour",
+   "path": "shards/155-5e6db072.bin",
+   "bytes": 39352,
+   "rawBytes": 131121,
+   "sha256": "5e6db072da8511a69864932d6b2e76e445a587dab1d5f223e4ab8ffbc95ab5c3"
+  },
+  {
+   "first": "pertainym",
+   "path": "shards/156-9ab82415.bin",
+   "bytes": 38031,
+   "rawBytes": 131241,
+   "sha256": "9ab82415bda69e1719a98f91412ed550b55ce24a93adffaad26ff2cd85a7e8e0"
+  },
+  {
+   "first": "phoebe bird",
+   "path": "shards/157-ca2255e5.bin",
+   "bytes": 37894,
+   "rawBytes": 131218,
+   "sha256": "ca2255e51bc0ae2079dbe6c16a8e4f55758301402e3b89d8e2acc04b0070cb8b"
+  },
+  {
+   "first": "pierre vernier",
+   "path": "shards/158-6ec62d6a.bin",
+   "bytes": 39646,
+   "rawBytes": 131192,
+   "sha256": "6ec62d6ac38890e3f7e04063f427ed829ee99c56a649ed335c879d152a98009a"
+  },
+  {
+   "first": "pitch into",
+   "path": "shards/159-56fd5d12.bin",
+   "bytes": 40591,
+   "rawBytes": 131383,
+   "sha256": "56fd5d12abd1b4dd966906c91376e954aa4cf684bb963a36c787f1d605a33c71"
+  },
+  {
+   "first": "playbox",
+   "path": "shards/160-8f3c8d62.bin",
+   "bytes": 39393,
+   "rawBytes": 131117,
+   "sha256": "8f3c8d620dfa29c51722765bebab0b32541ab07f275a1449f0c88c1fd3cbabdd"
+  },
+  {
+   "first": "point the way",
+   "path": "shards/161-4a398ebd.bin",
+   "bytes": 38275,
+   "rawBytes": 131906,
+   "sha256": "4a398ebd447798d8d54600af91be06398762aefabbc4c421f4a9966832427ebb"
+  },
+  {
+   "first": "poor box",
+   "path": "shards/162-a207e512.bin",
+   "bytes": 40171,
+   "rawBytes": 131138,
+   "sha256": "a207e512d9523d17d3544a2a63cbae3de32f4c617f37544259d2a4d24feff950"
+  },
+  {
+   "first": "potassium dichromate",
+   "path": "shards/163-bb97174e.bin",
+   "bytes": 38999,
+   "rawBytes": 131205,
+   "sha256": "bb97174ec94100d922cced5e2a78f90a28111d38368b63b7826ed0cac97d74a7"
+  },
+  {
+   "first": "predominate",
+   "path": "shards/164-3422559d.bin",
+   "bytes": 38977,
+   "rawBytes": 131328,
+   "sha256": "3422559d8dd2d63216365846fee4764fb8a5aaaf99824074a0f0acc3d1171d0d"
+  },
+  {
+   "first": "prim out",
+   "path": "shards/165-00ca5f05.bin",
+   "bytes": 38771,
+   "rawBytes": 131193,
+   "sha256": "00ca5f05fe2589b2d94600c130d0d7ef9953a3cc0a595fa6b4a12efcffc08434"
+  },
+  {
+   "first": "prognosticator",
+   "path": "shards/166-cd9add60.bin",
+   "bytes": 39288,
+   "rawBytes": 131340,
+   "sha256": "cd9add6067433de9644d2f97f9091528d865568a654c4094f2e790bfc793a327"
+  },
+  {
+   "first": "provincial capital",
+   "path": "shards/167-4a54bff0.bin",
+   "bytes": 37904,
+   "rawBytes": 131132,
+   "sha256": "4a54bff0d12033daf58b13124422e7093560709495b59649685f0ae01fd5df38"
+  },
+  {
+   "first": "pul",
+   "path": "shards/168-4631ab36.bin",
+   "bytes": 40713,
+   "rawBytes": 131307,
+   "sha256": "4631ab36e7ecabda0974228b09d2ecf1d8685b8fa13655917651945428b4ae45"
+  },
+  {
+   "first": "puzzle out",
+   "path": "shards/169-24fc259d.bin",
+   "bytes": 38884,
+   "rawBytes": 132227,
+   "sha256": "24fc259dbe65f67e6a1ad5832cf379685d661333ed550c8d17b822e310b4e72e"
+  },
+  {
+   "first": "quick assets",
+   "path": "shards/170-ba90083e.bin",
+   "bytes": 39199,
+   "rawBytes": 131184,
+   "sha256": "ba90083e24b3ad8be04fb59d732ceeabcf850ba945006f583bff184748d7a384"
+  },
+  {
+   "first": "rainbow smelt",
+   "path": "shards/171-eb13684f.bin",
+   "bytes": 40894,
+   "rawBytes": 131108,
+   "sha256": "eb13684f467c5a5c4fd1ce722582615dffdb9b742a9d006819c7e1e5cbeac0e3"
+  },
+  {
+   "first": "ray bradbury",
+   "path": "shards/172-9d841370.bin",
+   "bytes": 40283,
+   "rawBytes": 131077,
+   "sha256": "9d841370d3eb7bfa65d62eb90935e426cacfb2be66c604a861a900c6307cd268"
+  },
+  {
+   "first": "record-breaking",
+   "path": "shards/173-10fbbdcd.bin",
+   "bytes": 40468,
+   "rawBytes": 131155,
+   "sha256": "10fbbdcdfcba71d3f28bca188b942ec86c24e16ac03d87b4aa217afdfd5581f5"
+  },
+  {
+   "first": "refraction",
+   "path": "shards/174-adfcf01c.bin",
+   "bytes": 40056,
+   "rawBytes": 131076,
+   "sha256": "adfcf01cd3a029c73ec2ce1908f4cd8b637d62a5dd2f54b21a9c518b1e7fa56b"
+  },
+  {
+   "first": "removability",
+   "path": "shards/175-0efe1f7a.bin",
+   "bytes": 40044,
+   "rawBytes": 131479,
+   "sha256": "0efe1f7ac9b21417211df0debab9a682f700ed9302d554e8214ed2b79ea83bb7"
+  },
+  {
+   "first": "resistance furnace",
+   "path": "shards/176-e1a3ebbe.bin",
+   "bytes": 39874,
+   "rawBytes": 131297,
+   "sha256": "e1a3ebbe3f856af814d8e645c61c7b5ba9081ffdca3bc668a2bd192d65bbfee1"
+  },
+  {
+   "first": "revolutionary organization of socialist muslims",
+   "path": "shards/177-48d8361e.bin",
+   "bytes": 39661,
+   "rawBytes": 131197,
+   "sha256": "48d8361e4c32407dff97a1f8e403ac39abfc52650150aa4e7b6f88950d37ed9c"
+  },
+  {
+   "first": "righteously",
+   "path": "shards/178-e3f9e2cd.bin",
+   "bytes": 40115,
+   "rawBytes": 131259,
+   "sha256": "e3f9e2cd18dcfe7ae2ebf8ca66ea2e63ad696fadb97215ae3d837a915c792755"
+  },
+  {
+   "first": "rockrose family",
+   "path": "shards/179-361d01c4.bin",
+   "bytes": 41045,
+   "rawBytes": 131085,
+   "sha256": "361d01c4658c9574782ec9f86a699682226e03d67d0b461c82a63db2424b4bb5"
+  },
+  {
+   "first": "round file",
+   "path": "shards/180-b7a89008.bin",
+   "bytes": 42705,
+   "rawBytes": 131074,
+   "sha256": "b7a8900854c48fbe604314187260c3400b37996f7097096c1bd0f49cb8ca26ca"
+  },
+  {
+   "first": "russian dandelion",
+   "path": "shards/181-41732f06.bin",
+   "bytes": 38941,
+   "rawBytes": 131164,
+   "sha256": "41732f061df526e791d4fca9f69206156382712f5b82db695a4d904d8208376f"
+  },
+  {
+   "first": "sales booth",
+   "path": "shards/182-b97cac49.bin",
+   "bytes": 38255,
+   "rawBytes": 131143,
+   "sha256": "b97cac4900bff80d56f27abcc92488d8554d269d095419aeb11bfa03b997ee49"
+  },
+  {
+   "first": "sappier",
+   "path": "shards/183-5eaf2e1b.bin",
+   "bytes": 39833,
+   "rawBytes": 131277,
+   "sha256": "5eaf2e1b4b6f5cb5865b23b5a406da4ea1d6e6c54e726010aab06bac18817275"
+  },
+  {
+   "first": "scarlet pimpernel",
+   "path": "shards/184-eaf9db59.bin",
+   "bytes": 38764,
+   "rawBytes": 131121,
+   "sha256": "eaf9db59d5fc44802350c6ca0db36e830ad7b821e3c15c8a81c519b5759f03a5"
+  },
+  {
+   "first": "scranch",
+   "path": "shards/185-8500608e.bin",
+   "bytes": 39778,
+   "rawBytes": 131086,
+   "sha256": "8500608e66536f991769467a31cf47a43f3238eae916ba75608790eb21d25078"
+  },
+  {
+   "first": "second stomach",
+   "path": "shards/186-06c2874b.bin",
+   "bytes": 37065,
+   "rawBytes": 131085,
+   "sha256": "06c2874bd65fbda6e8b4957aee5ebc7ea16dc5f30549d8751dd68e8258b8b603"
+  },
+  {
+   "first": "self-sowed",
+   "path": "shards/187-e91775b9.bin",
+   "bytes": 38249,
+   "rawBytes": 131255,
+   "sha256": "e91775b9536b4f281b388977de938842dfce71f61c925c93a96d9f1615685d85"
+  },
+  {
+   "first": "seriphidium canum",
+   "path": "shards/188-7ccc3979.bin",
+   "bytes": 41066,
+   "rawBytes": 131320,
+   "sha256": "7ccc397940ac5f37023726fceefa2f9109b3bfe5d8eb5b15608e20963793ad45"
+  },
+  {
+   "first": "shamed",
+   "path": "shards/189-2007964c.bin",
+   "bytes": 41941,
+   "rawBytes": 131423,
+   "sha256": "2007964c082d6277dfa765698bfe48889e2a93048ab6d76a2c9b2f258b94cc83"
+  },
+  {
+   "first": "shoot a line",
+   "path": "shards/190-b9276ed6.bin",
+   "bytes": 39812,
+   "rawBytes": 131094,
+   "sha256": "b9276ed670281c6b59bda9798ad6f3836fd4bfbdfa4f082309ce48f2b13d6c5d"
+  },
+  {
+   "first": "sidney james webb",
+   "path": "shards/191-713a7476.bin",
+   "bytes": 39274,
+   "rawBytes": 131436,
+   "sha256": "713a7476ba272ef1f97242d93d5262ea67de0b693d2c137f038ca4661b0628de"
+  },
+  {
+   "first": "sinistral",
+   "path": "shards/192-9fb3bb33.bin",
+   "bytes": 40312,
+   "rawBytes": 131082,
+   "sha256": "9fb3bb339266c13ddb716fd8b84bd6fb203cb1f9520c1b8ef1a50a8c409718e8"
+  },
+  {
+   "first": "sky wave",
+   "path": "shards/193-3ced329c.bin",
+   "bytes": 40738,
+   "rawBytes": 131182,
+   "sha256": "3ced329c4bef1e6db8abb64f807cf67aa6bcbb87424077db87d9a3462401f579"
+  },
+  {
+   "first": "small-toothed",
+   "path": "shards/194-c054af75.bin",
+   "bytes": 41274,
+   "rawBytes": 131448,
+   "sha256": "c054af75c9774570ea21479c2c4d7dbd8b7bb8095ced1ab0bfc3ec964ca93730"
+  },
+  {
+   "first": "social action",
+   "path": "shards/195-0bce6880.bin",
+   "bytes": 37197,
+   "rawBytes": 131133,
+   "sha256": "0bce688084079e159ba001e0871453c9d31923797964d8880b8272e8ecba0bbb"
+  },
+  {
+   "first": "someways",
+   "path": "shards/196-2936d56e.bin",
+   "bytes": 39294,
+   "rawBytes": 131236,
+   "sha256": "2936d56efc854d400f3b63af7760114db573042866d514d1679560add5772790"
+  },
+  {
+   "first": "spanish needles",
+   "path": "shards/197-1f108408.bin",
+   "bytes": 39132,
+   "rawBytes": 131289,
+   "sha256": "1f1084082caef486e2389e98ac0a61804ea0528b718aee7012d775ddeb8bb748"
+  },
+  {
+   "first": "spin-dried",
+   "path": "shards/198-42b2dfc9.bin",
+   "bytes": 39683,
+   "rawBytes": 131073,
+   "sha256": "42b2dfc972091c715f53599df442f2ed77b9874e3a1a8c8ed67f6f8a6899a6e7"
+  },
+  {
+   "first": "springer",
+   "path": "shards/199-60422ff7.bin",
+   "bytes": 40484,
+   "rawBytes": 131089,
+   "sha256": "60422ff70c3d9573c8f8e51db60b375815fe78aeb053dc3089da0d54fdc44694"
+  },
+  {
+   "first": "stalked puffball",
+   "path": "shards/200-dca82b87.bin",
+   "bytes": 40317,
+   "rawBytes": 131511,
+   "sha256": "dca82b87a8a916ac8fbd3dc7b1a10062aee8f74a92c75cd0d447bfb5ba98ee2b"
+  },
+  {
+   "first": "steer roping",
+   "path": "shards/201-b3534233.bin",
+   "bytes": 40600,
+   "rawBytes": 131094,
+   "sha256": "b35342334869f397dc8e4cc3c4db9462ffadf6589236d79b0e0c684e5f087eee"
+  },
+  {
+   "first": "stolid",
+   "path": "shards/202-90429ece.bin",
+   "bytes": 40553,
+   "rawBytes": 131346,
+   "sha256": "90429ece0d7521fe703c460a7946f4eed317d7aed025d8ea0980bc5b463a2935"
+  },
+  {
+   "first": "strictly",
+   "path": "shards/203-e04286a9.bin",
+   "bytes": 41004,
+   "rawBytes": 131106,
+   "sha256": "e04286a9f1fdd1be9ae26fb3287828e0fb0f289c0bcc3ee1c0c91274f7cc6751"
+  },
+  {
+   "first": "subfamily emberizidae",
+   "path": "shards/204-a3e65489.bin",
+   "bytes": 38834,
+   "rawBytes": 131182,
+   "sha256": "a3e6548902c6033f581555912eb806b39c14947e5021bcd42de3159d8ddd105e"
+  },
+  {
+   "first": "sulfurized",
+   "path": "shards/205-a9325b6d.bin",
+   "bytes": 38938,
+   "rawBytes": 131194,
+   "sha256": "a9325b6d4f51e3408c14e4aef5a248d1842ec20c486517a334346838e87d78fe"
+  },
+  {
+   "first": "sure-enough",
+   "path": "shards/206-329db3d7.bin",
+   "bytes": 40192,
+   "rawBytes": 131107,
+   "sha256": "329db3d78d581fab54520ab15504588a99cacdd87c4b900899d758cd11972b02"
+  },
+  {
+   "first": "swim",
+   "path": "shards/207-8bf7b666.bin",
+   "bytes": 36642,
+   "rawBytes": 131089,
+   "sha256": "8bf7b6660fb8cb6358418ccc70828a915cd464054cfd86cd0645ec44292ad2cf"
+  },
+  {
+   "first": "tabula rasa",
+   "path": "shards/208-9ea9cfd1.bin",
+   "bytes": 40430,
+   "rawBytes": 131307,
+   "sha256": "9ea9cfd10932ff185d3fb4304158642f9b01b34c4ce314831bf29985a95805a1"
+  },
+  {
+   "first": "tango",
+   "path": "shards/209-bde27d07.bin",
+   "bytes": 39435,
+   "rawBytes": 131232,
+   "sha256": "bde27d0747c85b8c9506dacfcc2e4f913db6bf090544d1465402c83502d1a564"
+  },
+  {
+   "first": "tectonic movement",
+   "path": "shards/210-ebf091bf.bin",
+   "bytes": 38645,
+   "rawBytes": 131202,
+   "sha256": "ebf091bff5f98ffea86584cb74fa3447f22cefa22675527b9b3d268a45bbaf09"
+  },
+  {
+   "first": "territorial reserve",
+   "path": "shards/211-ab183c59.bin",
+   "bytes": 37903,
+   "rawBytes": 131239,
+   "sha256": "ab183c5953aefacde4fc26e29664dbf43d956e4966c2ba639ee95390a7cadd97"
+  },
+  {
+   "first": "thessaloniki",
+   "path": "shards/212-e7a2dea1.bin",
+   "bytes": 40174,
+   "rawBytes": 131571,
+   "sha256": "e7a2dea11d54b302cdfc064a267dbd34f53bce2c10f837d833e26b212b036929"
+  },
+  {
+   "first": "thrust ahead",
+   "path": "shards/213-cc7263cb.bin",
+   "bytes": 40648,
+   "rawBytes": 131161,
+   "sha256": "cc7263cb18ce1b79b51b4562de7e6cede6d9c4a1c56983e7a31b63d0e35a99ef"
+  },
+  {
+   "first": "tiro",
+   "path": "shards/214-9c22bdb8.bin",
+   "bytes": 41800,
+   "rawBytes": 131145,
+   "sha256": "9c22bdb8847a24701a31621a26222ccd49cd3e79c1f461d60ba5e7820a25cc62"
+  },
+  {
+   "first": "torchwood family",
+   "path": "shards/215-449b83cc.bin",
+   "bytes": 40663,
+   "rawBytes": 131308,
+   "sha256": "449b83cc14a13dfcf0bc4d78cfc8e26c54e519f3fdc073c641e0578e99f9efe7"
+  },
+  {
+   "first": "trancelike",
+   "path": "shards/216-e0b0531b.bin",
+   "bytes": 38327,
+   "rawBytes": 131072,
+   "sha256": "e0b0531b37c902232b508914e3ca15359f64ef7060fae8ce9e3260f72cf54069"
+  },
+  {
+   "first": "trendsetting",
+   "path": "shards/217-3dfbdc16.bin",
+   "bytes": 39480,
+   "rawBytes": 131466,
+   "sha256": "3dfbdc16e71045f9c45f9b227fae0ebf3d0f5bb7f7bc21d0c19c94ca525ae570"
+  },
+  {
+   "first": "true anomaly",
+   "path": "shards/218-455ae539.bin",
+   "bytes": 40057,
+   "rawBytes": 131110,
+   "sha256": "455ae53996068150f485d3e3e4baf7bde7d48df1a9db35dcf7f795f749b259a6"
+  },
+  {
+   "first": "turned",
+   "path": "shards/219-199568d9.bin",
+   "bytes": 39656,
+   "rawBytes": 131215,
+   "sha256": "199568d93a9b748264f85c6929a9fe1d1c580c867b1fdf84dee9ca2ed53b3367"
+  },
+  {
+   "first": "ulysses simpson grant",
+   "path": "shards/220-65a68609.bin",
+   "bytes": 39534,
+   "rawBytes": 131083,
+   "sha256": "65a68609fc0ee62745b5b4eee5823e3d023c988bad8b59b2e37c728c3f18ce70"
+  },
+  {
+   "first": "undernourishment",
+   "path": "shards/221-dfb0752e.bin",
+   "bytes": 39797,
+   "rawBytes": 131178,
+   "sha256": "dfb0752e7bf0b1a4ea2c2e3dbfdafe2891c6dd5fdd8c5f8f134b7c161d91f3fb"
+  },
+  {
+   "first": "unit matrix",
+   "path": "shards/222-4b316d46.bin",
+   "bytes": 36475,
+   "rawBytes": 131169,
+   "sha256": "4b316d4611f5017b9912ec00e0a25686566bc1a50076440709833b5de3115deb"
+  },
+  {
+   "first": "unrivaled",
+   "path": "shards/223-ad1a4704.bin",
+   "bytes": 40084,
+   "rawBytes": 131132,
+   "sha256": "ad1a47042bb0cbe80d02afd0acc9a180e4c06624c208e3488b28e10c467ba3af"
+  },
+  {
+   "first": "upsurge",
+   "path": "shards/224-0a501fd9.bin",
+   "bytes": 37236,
+   "rawBytes": 131082,
+   "sha256": "0a501fd9b990a314315a07817893f13b178c626db1c839d88bca39ae6e4dcbe4"
+  },
+  {
+   "first": "value statement",
+   "path": "shards/225-2f5668eb.bin",
+   "bytes": 37426,
+   "rawBytes": 131329,
+   "sha256": "2f5668eb2e495f450f8a242a0d7c94090b9eab46daae0576b52a97ed5d989211"
+  },
+  {
+   "first": "ventilated",
+   "path": "shards/226-02098b54.bin",
+   "bytes": 39806,
+   "rawBytes": 131121,
+   "sha256": "02098b5434f7bd39c10f4d51c323698b38a56a6474e956561743e227cc67c474"
+  },
+  {
+   "first": "villard",
+   "path": "shards/227-c82931f8.bin",
+   "bytes": 39123,
+   "rawBytes": 131097,
+   "sha256": "c82931f8f593bb59e1b7893749d6acb44f738e39e5d68351af966032d508e0fa"
+  },
+  {
+   "first": "volume unit",
+   "path": "shards/228-9ddecf7c.bin",
+   "bytes": 42089,
+   "rawBytes": 131281,
+   "sha256": "9ddecf7c595ef18b8aa6a4382345895198bb9209ceed2971c284e3c663cfd4a4"
+  },
+  {
+   "first": "warn",
+   "path": "shards/229-5da9d44e.bin",
+   "bytes": 38718,
+   "rawBytes": 131105,
+   "sha256": "5da9d44e456f8575b785e6782f437f6924372550b90c171a2ebeec22ef457635"
+  },
+  {
+   "first": "weary willie",
+   "path": "shards/230-4e0b609c.bin",
+   "bytes": 39128,
+   "rawBytes": 131190,
+   "sha256": "4e0b609cd7813f004e734c4ac980508d0d59616adeb73c81c7bae83099fdfed7"
+  },
+  {
+   "first": "whicker",
+   "path": "shards/231-ebca6882.bin",
+   "bytes": 39475,
+   "rawBytes": 131372,
+   "sha256": "ebca68820e8a4e99e925a20bdb67c98b4dba1010c1d4094a363d6ad948cecbfb"
+  },
+  {
+   "first": "wild dog",
+   "path": "shards/232-5b2242f7.bin",
+   "bytes": 38930,
+   "rawBytes": 131107,
+   "sha256": "5b2242f7ed4dfa52f903b92341099418e59555753cb4998b980ffb5fc9ce06ed"
+  },
+  {
+   "first": "wire cutter",
+   "path": "shards/233-3be3ed2e.bin",
+   "bytes": 39912,
+   "rawBytes": 131138,
+   "sha256": "3be3ed2ef023a96d147545a91cb9eb3326c69672c7c4ef6a5ff0d0bfc46f3062"
+  },
+  {
+   "first": "workman",
+   "path": "shards/234-53cdf1e1.bin",
+   "bytes": 38954,
+   "rawBytes": 131282,
+   "sha256": "53cdf1e12142cda13cbe864b8c625e96b5d3be40be71f8a6bc0a652fba150d75"
+  },
+  {
+   "first": "yardgrass",
+   "path": "shards/235-6116b4c9.bin",
+   "bytes": 39240,
+   "rawBytes": 131175,
+   "sha256": "6116b4c93a2a7a123fc4673f3ebbc1a3cb4c3c3f5d4eaf5ba8dfef690bd4e982"
+  },
+  {
+   "first": "zinc cadmium sulfide",
+   "path": "shards/236-fdbaf676.bin",
+   "bytes": 11559,
+   "rawBytes": 37828,
+   "sha256": "fdbaf676899edb76cddc9786ddcfc7ad1c7e5c1fb59dc5c742bd805ce0d7cd85"
+  }
+ ]
+}

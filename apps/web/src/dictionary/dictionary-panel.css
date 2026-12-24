@@ -1,0 +1,214 @@
+.dictionary {
+  max-inline-size: 46rem;
+  overflow-wrap: break-word;
+}
+
+.dictionary h2 {
+  margin-block: 0 1rem;
+  font-size: 1.125rem;
+}
+
+.dictionary form label {
+  display: block;
+  margin-block-end: .25rem;
+  color: var(--text-muted);
+  font-size: .875rem;
+}
+
+.dictionary-field {
+  display: flex;
+  gap: .5rem;
+}
+
+.dictionary-field input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  box-sizing: border-box;
+  padding-inline: .75rem;
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 1.125rem;
+}
+
+.dictionary button {
+  min-block-size: 2.75rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.dictionary-field button {
+  flex: none;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.dictionary :is(input, button, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dictionary-hint {
+  color: var(--text-muted);
+}
+
+.dictionary-jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 1rem;
+  margin-block: 1rem -1rem;
+  color: var(--text-muted);
+}
+
+.dictionary .dictionary-jump button {
+  padding-inline: .25rem;
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.dictionary-entry {
+  margin-block-start: 2rem;
+}
+
+.dictionary-entry + .dictionary-entry {
+  padding-block-start: 2rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.dictionary-entry h3 {
+  margin: 0;
+  font: 600 clamp(1.75rem, 1.5rem + 1.5vw, 2.25rem) / 1.2 ui-serif, Georgia, "Times New Roman", serif;
+  letter-spacing: -.01em;
+  text-wrap: balance;
+  scroll-margin-block-start: 1rem;
+}
+
+.dictionary-entry h3:focus {
+  outline: none;
+}
+
+.dictionary-base {
+  margin-block: .25rem 0;
+  color: var(--text-muted);
+}
+
+.dictionary-group {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  margin-block-start: 1.5rem;
+}
+
+.dictionary-group h4 {
+  margin: 0;
+  color: var(--accent);
+  font: italic 400 1.0625rem / 1.6 ui-serif, Georgia, "Times New Roman", serif;
+}
+
+.dictionary-group ol {
+  margin: 0;
+  padding-inline-start: 2rem;
+}
+
+.dictionary-group li {
+  padding-inline-start: .25rem;
+}
+
+.dictionary-group li + li {
+  margin-block-start: 1rem;
+}
+
+.dictionary-group li::marker {
+  color: var(--text-muted);
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.dictionary-group li p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.dictionary-definition {
+  font: 400 1.0625rem / 1.6 ui-serif, Georgia, "Times New Roman", serif;
+}
+
+.dictionary-example {
+  color: var(--text-muted);
+  font: italic 400 1rem / 1.6 ui-serif, Georgia, "Times New Roman", serif;
+}
+
+.dictionary-example cite {
+  font: .8125rem system-ui, sans-serif;
+}
+
+.dictionary-synonyms {
+  font-size: .875rem;
+}
+
+.dictionary-synonyms span {
+  color: var(--text-muted);
+}
+
+.dictionary .dictionary-more {
+  margin-block-start: .75rem;
+  margin-inline-start: 2.25rem;
+  padding-inline: .75rem;
+  border-color: var(--line);
+  font-size: .875rem;
+}
+
+.dictionary-problem {
+  margin-block-start: 2rem;
+}
+
+.dictionary-problem h3 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.dictionary-problem p {
+  margin-block: .25rem 1rem;
+}
+
+.dictionary-credits {
+  margin-block-start: 3rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--line);
+  color: var(--text-muted);
+  font-size: .8125rem;
+}
+
+.dictionary-credits a {
+  color: var(--accent);
+}
+
+.dictionary-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 36rem) {
+  .dictionary-group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .25rem;
+  }
+
+  .dictionary-group ol {
+    padding-inline-start: 1.5rem;
+  }
+
+  .dictionary .dictionary-more {
+    margin-inline-start: 1.75rem;
+  }
+}
