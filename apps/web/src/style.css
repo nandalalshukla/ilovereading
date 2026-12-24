@@ -2,14 +2,66 @@
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
   line-height: 1.5;
+
+  /* Neutral lab tokens. Panels use these instead of their own colours. */
+  --surface: light-dark(#fbfaf7, #17181a);
+  --surface-raised: light-dark(#ffffff, #202225);
+  --text: light-dark(#1f2023, #ecebe6);
+  --text-muted: light-dark(#5a5c62, #a9abb1);
+  --line: light-dark(#d9d6cd, #393c41);
+  --accent: light-dark(#1d5f5a, #7cc7bf);
+  --accent-text: light-dark(#ffffff, #10211f);
+  --danger: light-dark(#a02a1f, #f2a096);
+  --radius: .375rem;
 }
 
 body {
   margin: 0;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.lab-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .5rem 2rem;
+  padding: 1rem clamp(1rem, 5vw, 3rem);
+  border-block-end: 1px solid var(--line);
+}
+
+.lab-header h1 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.lab-header nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1.25rem;
+}
+
+.lab-header a {
+  padding-block: .4rem;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.lab-header a:hover {
+  color: var(--text);
+}
+
+.lab-header a[aria-current] {
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.lab-view:focus {
+  outline: none;
 }
 
 main {
-  max-inline-size: 56rem;
+  max-inline-size: 72rem;
   margin-inline: auto;
   padding: clamp(1rem, 5vw, 3rem);
 }

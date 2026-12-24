@@ -1,4 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 test('reopens the lab in an offline Chromium profile and recognizes a new local PDF', async ({
@@ -6,7 +8,9 @@ test('reopens the lab in an offline Chromium profile and recognizes a new local 
 }, testInfo) => {
   test.setTimeout(90_000);
   if (!baseURL) throw new Error("The offline test requires a preview URL.");
-  const profile = testInfo.outputPath('offline-profile');
+  // Cache Storage nests deeply. A profile under the checkout can exceed the
+  // Windows path limit, which makes every cache write fail.
+  const profile = await mkdtemp(join(tmpdir(), 'reader-'));
   const launch = () => playwright.chromium.launchPersistentContext(profile, {
     ...(testInfo.project.use.launchOptions ?? {}),
     baseURL,
@@ -53,6 +57,7 @@ test('reopens the lab in an offline Chromium profile and recognizes a new local 
     await expect(ocr.locator('pre')).toHaveText('THE RIVER IS CALM THE BRIDGE IS CLEAR');
   } finally {
     await offline.close();
+    await rm(profile, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
   }
 });
 
