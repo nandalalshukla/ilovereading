@@ -1,5 +1,6 @@
 // Test-only page. The app build never includes it. See fixtures/ocr/README.md.
 import type { PDFPageProxy } from 'pdfjs-dist';
+import { loadReflowDocument } from '../../document/load-document';
 import type { SourcePage, TextRun } from '../../document/model';
 import { openPdf } from '../../pdf-source';
 import { ocrDpi, readRaster, recognizeSourcePage, recognizeSourcePageWithReport } from '../recognize-page';
@@ -104,7 +105,13 @@ async function readDegraded(number: number, { dpi, noise, shadow }: Degradation)
   return readRaster({ canvas, viewport }, new AbortController().signal);
 }
 
-const harness = { open, read, readDegraded, cancelDuringBatch };
+/** The whole path of the reader: extraction, OCR where needed, reconstruction. */
+function readDocument() {
+  if (!document) throw new Error('Open a PDF first.');
+  return loadReflowDocument(document, new AbortController().signal, undefined, recognizeSourcePage);
+}
+
+const harness = { open, readDocument, read, readDegraded, cancelDuringBatch };
 
 declare global {
   interface Window { ocrHarness: typeof harness }

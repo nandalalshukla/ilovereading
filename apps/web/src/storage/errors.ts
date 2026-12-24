@@ -9,32 +9,42 @@ export type StorageErrorCode =
   | 'copy-mismatch'
   | 'password'
   | 'unreadable-pdf'
+  | 'slow'
   | 'busy'
   | 'unavailable'
   | 'io';
 
-const messages: Record<StorageErrorCode, string> = {
-  empty: 'This file is empty.',
-  'not-pdf': 'This file is not a PDF.',
-  'source-unreadable': 'The original file could not be read. It may have been moved or changed. Choose it again.',
-  quota: 'There is not enough browser storage for this file. Delete a stored file or free up disk space, then try again.',
+type Explanation = string | ((name: string) => string);
+
+const explanations: Record<StorageErrorCode, Explanation> = {
+  empty: (name) => `${name} is empty.`,
+  'not-pdf': (name) => `${name} is not a PDF.`,
+  'source-unreadable': (name) => `${name} could not be read. It may have been moved or changed. Choose it again.`,
+  quota: (name) => `${name} does not fit. There is not enough browser storage. Delete a stored file or free up disk space, then try again.`,
   cancelled: 'Cancelled.',
-  missing: 'The stored copy of this file is gone. Add the original PDF again to repair it.',
-  damaged: 'The stored copy of this file is damaged. Add the original PDF again to repair it.',
-  'copy-mismatch': 'The copy did not match the original, so it was not kept. Try again.',
-  password: 'This PDF needs a password. Opening protected files is not supported yet.',
-  'unreadable-pdf': 'This file is stored, but it could not be read as a PDF.',
-  busy: 'Another tab is already working on this file.',
-  unavailable: 'This browser does not allow file storage here. Private browsing can cause this.',
-  io: 'The browser could not finish this storage operation. Try again.',
+  missing: (name) => `The stored copy of ${name} is gone. Add the original PDF again to repair it, or delete it.`,
+  damaged: (name) => `The stored copy of ${name} is damaged. Add the original PDF again to repair it, or delete it.`,
+  'copy-mismatch': (name) => `The copy of ${name} did not match the original, so it was not kept. Try again.`,
+  password: 'Needs a password. This app cannot open it yet.',
+  'unreadable-pdf': (name) => `${name} is damaged or not a real PDF. Add another copy, or delete it.`,
+  slow: (name) => `Counting the pages of ${name} took too long, so it was stopped. The file is stored, but it may open slowly.`,
+  busy: (name) => `Another tab is already working on ${name}.`,
+  unavailable: 'This browser does not let the app store files here, so no PDF can be added. Private browsing can cause this.',
+  io: 'The browser could not finish this step. Try again.',
 };
+
+/** `name` has to be safe to show, see displayName. */
+export function explain(code: StorageErrorCode, name: string) {
+  const explanation = explanations[code];
+  return typeof explanation === 'string' ? explanation : explanation(name);
+}
 
 export class StorageError extends Error {
   override readonly name = 'StorageError';
   readonly code: StorageErrorCode;
 
   constructor(code: StorageErrorCode, options?: ErrorOptions) {
-    super(messages[code], options);
+    super(code, options);
     this.code = code;
   }
 }

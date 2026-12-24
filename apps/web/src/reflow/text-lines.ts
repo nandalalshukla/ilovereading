@@ -27,6 +27,16 @@ function lineBoxes(element: HTMLElement): Line[] {
   return lines;
 }
 
+/**
+ * Bottoms of the lines in body text, where every line has the same height. Null for anything else.
+ * Raised or lowered characters have boxes of their own that would blur a measured boundary.
+ */
+export function evenLines(height: number, line: number) {
+  const count = Math.round(height / line);
+  if (Math.abs(count * line - height) > 0.5) return null;
+  return Array.from({ length: count }, (_, index) => (index + 1) * line);
+}
+
 /** Lines are divided halfway between neighbours, because glyph boxes can be smaller or larger than the line. */
 export function measureLines(element: HTMLElement) {
   const box = element.getBoundingClientRect();

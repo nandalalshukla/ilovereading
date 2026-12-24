@@ -38,3 +38,24 @@ export function mountedPages(spread: number, pageCount: number, pagesPerSpread: 
   const last = Math.min(pageCount, (spread + 2) * pagesPerSpread);
   return Array.from({ length: Math.max(0, last - first) }, (_, index) => first + index);
 }
+
+/** Viewing distance at which a raised leaf grows past the book by no more than `room` at top and bottom. */
+export function turnDistance(pageWidth: number, pageHeight: number, room: number) {
+  return Math.round(Math.max(pageWidth * 4, pageWidth * (1 + pageHeight / (2 * room))));
+}
+
+/**
+ * The turning leaf at a progress from 0 to 1. Its free edge moves in step with the finger, so the angle
+ * follows from the edge. A single page turns out of view at 90 degrees, as if the facing page were off screen.
+ */
+export function leafAt(progress: number, pageWidth: number, pagesPerSpread: 1 | 2, distance: number) {
+  const angle = Math.acos(1 - pagesPerSpread * progress);
+  const raised = pageWidth * Math.sin(angle);
+  return {
+    degrees: angle * (180 / Math.PI),
+    /** Where the free edge is seen, measured from the spine. */
+    edge: pageWidth * Math.cos(angle) * (distance / (distance - raised)),
+    /** 0 while the leaf lies flat and 1 halfway. */
+    lift: Math.sin(Math.PI * progress),
+  };
+}

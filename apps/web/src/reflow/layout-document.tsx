@@ -3,11 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { isTextBlock } from '../document/model';
 import type { ReflowDocument } from '../document/model';
 import { PageContent, PageSizeContext } from './page-content';
-import { createChunker, createPaginator, keepsWithNext } from './paginate';
+import { chapterStarts, createChunker, createPaginator, joinsNext, keepsWithNext } from './paginate';
 import type { BookPage, Fragment } from './paginate';
+import { typography } from './settings';
 import type { Geometry, ReaderSettings } from './settings';
 import type { SourcePageSize } from './source-geometry';
-import { measureLines, offsetBelow } from './text-lines';
+import { evenLines, measureLines, offsetBelow } from './text-lines';
 
 export type BookLayout = {
   /** New for every layout, because page elements are not reused between layouts. */
@@ -17,8 +18,6 @@ export type BookLayout = {
   offsets: number[];
   geometry: Geometry;
   settings: ReaderSettings;
-  /** Wall time, time spent laying out, and the longest stretch without yielding. */
-  timing: { total: number; busy: number; longest: number };
 };
 
 let layoutCount = 0;
@@ -31,7 +30,6 @@ const nextTask = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); 
 /** Measures real rendered blocks in a hidden column and cuts them into pages. */
 export async function layoutDocument({ document: book, host, geometry, settings, pageSizes, signal }: {
   document: ReflowDocument;
-  /** Must carry the reader's typography styles. */
   host: HTMLElement;
   geometry: Geometry;
   settings: ReaderSettings;
@@ -45,12 +43,14 @@ export async function layoutDocument({ document: book, host, geometry, settings,
   const area = { width: geometry.contentWidth, height: geometry.contentHeight };
   const paginator = geometry.mode === 'scroll'
     ? createChunker(geometry.pageHeight)
-    : createPaginator(geometry.contentHeight);
+    : createPaginator(geometry.contentHeight, geometry.line);
+  const starts = chapterStarts(blocks);
 
   const column = document.createElement('div');
   column.className = 'reflow-measure reflow-text';
   column.setAttribute('aria-hidden', 'true');
   column.style.inlineSize = `${area.width}px`;
+  for (const [name, value] of Object.entries(typography(settings, geometry))) column.style.setProperty(name, value);
   host.append(column);
   const root = createRoot(column);
   let busy = 0;
@@ -66,7 +66,7 @@ export async function layoutDocument({ document: book, host, geometry, settings,
       while (next < blocks.length && (characters < batchCharacters || keepsWithNext(blocks, next - 1))) {
         const block = blocks[next]!;
         const length = isTextBlock(block) ? block.text.length : 0;
-        fragments.push({ blockIndex: next, start: 0, end: length, isStart: true, isEnd: true });
+        fragments.push({ blockIndex: next, start: 0, end: length, isStart: true, isEnd: true, above: 0, below: 0 });
         characters += length + 40;
         next += 1;
       }
@@ -75,17 +75,32 @@ export async function layoutDocument({ document: book, host, geometry, settings,
           <div key={next}><PageContent blocks={blocks} fragments={fragments} area={area} /></div>
         </PageSizeContext>,
       ));
+      // A hidden reader has no sizes to measure. It is laid out when it is shown again.
+      if (column.getClientRects().length === 0) throw new DOMException('The reader is hidden.', 'AbortError');
       const elements = [...column.querySelectorAll<HTMLElement>('[data-block-index]')];
       elements.forEach((element, index) => {
         const { blockIndex, end } = fragments[index]!;
+        const block = blocks[blockIndex]!;
+        const textHeight = element.getBoundingClientRect().height;
+        // The link of a picture follows its caption and stays on the same page as the caption's end.
+        const action = block.type === 'caption' ? element.nextElementSibling : null;
+        const height = textHeight + (action?.matches('.reflow-region-action') ? action.getBoundingClientRect().height : 0);
         let lines: number[] | undefined;
-        const measuredLines = () => (lines ??= measureLines(element));
+        const measuredLines = () => {
+          if (lines) return lines;
+          const isBody = block.type === 'paragraph' || block.type === 'listItem';
+          lines = (isBody ? evenLines(textHeight, geometry.line) : null) ?? measureLines(element);
+          if (lines.length > 0) lines[lines.length - 1] = height;
+          return lines;
+        };
         paginator.add({
           blockIndex,
           gap: parseFloat(getComputedStyle(element).marginTop) || 0,
-          height: element.getBoundingClientRect().height,
+          height,
           length: end,
-          keepWithNext: keepsWithNext(blocks, blockIndex),
+          keepWithNext: keepsWithNext(blocks, blockIndex) && !starts.has(blockIndex + 1),
+          joinsNext: joinsNext(blocks, blockIndex) && !starts.has(blockIndex + 1),
+          startsPage: starts.has(blockIndex),
           lines: end > 0 ? measuredLines : null,
           offsetAtLine: (line) => offsetBelow(element, measuredLines()[line - 1] ?? 0),
         });
@@ -106,11 +121,12 @@ export async function layoutDocument({ document: book, host, geometry, settings,
   const offsets = [0];
   for (const page of pages) offsets.push(offsets.at(-1)! + page.height);
   const total = performance.now() - started;
+  // Wall time, time spent laying out, and the longest stretch without yielding.
   performance.measure('reflow-layout', {
     start: started,
     end: started + total,
     detail: { pages: pages.length, blocks: blocks.length, busy, longest },
   });
   layoutCount += 1;
-  return { id: layoutCount, pages, offsets, geometry, settings, timing: { total, busy, longest } };
+  return { id: layoutCount, pages, offsets, geometry, settings };
 }

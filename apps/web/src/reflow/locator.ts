@@ -282,3 +282,14 @@ export function sourcePageAt(block: Block, offset: number): number | null {
   const span = block.sources.find(({ end }) => end > offset) ?? block.sources.at(-1);
   return span?.pageIndex ?? null;
 }
+
+/** Source pages that text on screen comes from, first to last. Null when there is none. */
+export function sourcePagesOf(
+  blocks: readonly Block[], shown: readonly { blockIndex: number; start: number; end: number }[],
+): number[] | null {
+  const pages = shown.flatMap(({ blockIndex, start, end }) => {
+    const spans = blocks[blockIndex]?.sources ?? [];
+    return spans.filter((span) => (span.end === span.start ? true : span.start < end && span.end > start)).map(({ pageIndex }) => pageIndex);
+  });
+  return pages.length > 0 ? [...new Set(pages)].sort((a, b) => a - b) : null;
+}

@@ -22,12 +22,23 @@ export type TextRun = {
   fontName?: string;
   bold?: boolean;
   italic?: boolean;
+  /** Set in a typewriter face, where line breaks and spaces usually matter. */
+  monospaced?: true;
   /** OCR only, 0–100. Heuristic, not a guarantee. */
   confidence?: number;
+  /** A line is drawn through exactly this text. */
+  struck?: true;
 };
 
 export type GraphicKind = 'image' | 'vector';
-export type GraphicRegion = { kind: GraphicKind; bbox: NormBox };
+export type GraphicRegion = {
+  kind: GraphicKind;
+  bbox: NormBox;
+  /** Images only. The digital text on top cannot be seen, as in a scan with a text layer. */
+  hiddenText?: true;
+  /** Small drawing beside a line of text. Equal numbers on one page look identical. */
+  mark?: number;
+};
 
 /** Reconstruction input for one page. */
 export type SourcePage = {
@@ -39,6 +50,8 @@ export type SourcePage = {
   rotation?: 0 | 90 | 180 | 270;
   runs: TextRun[];
   graphics: GraphicRegion[];
+  /** Ink in a scan that no recognized word explains. Absent when nobody looked at the pixels. */
+  unreadInk?: NormBox[];
   warnings: PageWarning[];
 };
 

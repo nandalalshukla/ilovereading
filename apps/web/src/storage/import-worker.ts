@@ -1,7 +1,7 @@
 import { StorageError, toStorageError } from './errors';
 import type { StorageErrorCode } from './errors';
 import type { StoreKind } from './file-store';
-import { hashChunks, importFile } from './import-file';
+import { importFile, matchesFingerprint } from './import-file';
 import type { ImportOutcome, ImportProgress } from './import-file';
 import { getBook, setDamaged } from './journal';
 import { opfsWritable } from './opfs-store';
@@ -33,16 +33,8 @@ function onProgress(progress: ImportProgress) {
 async function checkBook(bookId: string) {
   const book = await getBook(bookId);
   if (!book) throw new StorageError('missing');
-  const store = stores[book.store];
-  const { size, fileId } = book;
-  const file = await store.stat(fileId);
-  const intact = file?.size === size && await hashChunks(
-    size,
-    (begin, end) => store.read(fileId, begin, end),
-    (_, end) => onProgress({ phase: 'checking', bytes: end, total: size }),
-    signal,
-  ) === book.sha256;
-  await setDamaged(bookId, fileId, !intact);
+  const intact = await matchesFingerprint(book, { signal, onProgress }, 'checking');
+  await setDamaged(bookId, book.fileId, !intact);
   return intact;
 }
 

@@ -1,0 +1,22 @@
+{
+  "fixture": "annotations.pdf",
+  "pages": 2,
+  "excluded": [],
+  "warnings": {
+    "0": [
+      "annotations-not-in-text"
+    ]
+  },
+  "blocks": [
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "The tenant rents the upper floor of the mill from the first day of June. The rent is written in the field below."
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 1,
+      "text": "The plan of the mill is kept at the town hall, where anyone may ask to see it."
+    }
+  ]
+}

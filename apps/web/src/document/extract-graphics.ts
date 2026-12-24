@@ -1,182 +1,16 @@
-import { OPS } from 'pdfjs-dist';
 import type { GraphicRegion, NormBox } from './model.ts';
+import type { Glyph, Shape, UserBox as Box } from './read-operators.ts';
 
-type Matrix = readonly [number, number, number, number, number, number];
-type Box = readonly [number, number, number, number];
-type OperatorList = { fnArray: readonly number[]; argsArray: readonly unknown[] };
-
-const maxOperators = 400_000;
-const maxSaveDepth = 256;
 const maxRegions = 400;
 /** Drawing closer together than this, in points, belongs to one region. */
 const clusterGap = 14;
 const cellSize = 6;
 const maxCellsPerSide = 256;
 
-const identity: Matrix = [1, 0, 0, 1, 0, 0];
-const unitSquare: Box = [0, 0, 1, 1];
-
-const paintingPaths = new Set<number>([
-  OPS.stroke, OPS.closeStroke, OPS.fill, OPS.eoFill, OPS.fillStroke,
-  OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke,
-]);
-const fillOnlyPaths = new Set<number>([OPS.fill, OPS.eoFill]);
-
-function isNumberList(value: unknown): value is ArrayLike<number> {
-  return Array.isArray(value) || ArrayBuffer.isView(value);
-}
-
-function toMatrix(value: unknown): Matrix | null {
-  if (!isNumberList(value) || value.length < 6) return null;
-  const [a, b, c, d, e, f] = Array.from(value);
-  const matrix = [a, b, c, d, e, f];
-  return matrix.every(Number.isFinite) ? matrix as unknown as Matrix : null;
-}
-
-function toBox(value: unknown): Box | null {
-  if (!isNumberList(value) || value.length < 4) return null;
-  const [x0, y0, x1, y1] = Array.from(value) as [number, number, number, number];
-  if (![x0, y0, x1, y1].every(Number.isFinite)) return null;
-  return [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)];
-}
-
-function compose([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matrix {
-  return [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
-}
-
-function transformBox([a, b, c, d, e, f]: Matrix, [x0, y0, x1, y1]: Box): Box {
-  const xs = [a * x0 + c * y0, a * x1 + c * y0, a * x0 + c * y1, a * x1 + c * y1];
-  const ys = [b * x0 + d * y0, b * x1 + d * y0, b * x0 + d * y1, b * x1 + d * y1];
-  return [Math.min(...xs) + e, Math.min(...ys) + f, Math.max(...xs) + e, Math.max(...ys) + f];
-}
-
-function intersect(a: Box, b: Box): Box | null {
-  const box: Box = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
-  return box[0] <= box[2] && box[1] <= box[3] ? box : null;
-}
+const areaOf = (box: Box) => (box[2] - box[0]) * (box[3] - box[1]);
 
 function union(a: Box, b: Box): Box {
   return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
-}
-
-function isWhite(color: unknown) {
-  return typeof color === 'string' && color.toLowerCase() === '#ffffff';
-}
-
-type State = { matrix: Matrix; clip: Box; whiteFill: boolean };
-type Painted = { images: Box[]; vectors: Box[]; complete: boolean };
-
-/** Bounds of everything painted, in PDF user space, clipped to the crop box. */
-function readPaintedBounds({ fnArray, argsArray }: OperatorList, crop: Box): Painted {
-  const images: Box[] = [];
-  const vectors: Box[] = [];
-  let state: State = { matrix: identity, clip: crop, whiteFill: false };
-  const saved: State[] = [];
-  let pendingClip = false;
-  let complete = fnArray.length <= maxOperators;
-
-  const paint = (target: Box[], box: Box, matrix = state.matrix) => {
-    const visible = intersect(transformBox(matrix, box), state.clip);
-    if (visible) target.push(visible);
-  };
-  const save = () => {
-    if (saved.length < maxSaveDepth) saved.push(state);
-    else complete = false;
-  };
-  const enter = (matrix: unknown, bbox: unknown) => {
-    save();
-    const inner = toMatrix(matrix);
-    if (inner) state = { ...state, matrix: compose(state.matrix, inner) };
-    const bounds = toBox(bbox);
-    if (bounds) state = { ...state, clip: intersect(transformBox(state.matrix, bounds), state.clip) ?? [0, 0, -1, -1] };
-  };
-
-  const count = Math.min(fnArray.length, maxOperators);
-  for (let index = 0; index < count; index += 1) {
-    const args = Array.isArray(argsArray[index]) ? argsArray[index] as unknown[] : [];
-    switch (fnArray[index]) {
-      case OPS.save:
-        save();
-        break;
-      case OPS.restore:
-      case OPS.paintFormXObjectEnd:
-      case OPS.endGroup:
-        state = saved.pop() ?? state;
-        break;
-      case OPS.transform: {
-        const matrix = toMatrix(args);
-        if (matrix) state = { ...state, matrix: compose(state.matrix, matrix) };
-        break;
-      }
-      case OPS.paintFormXObjectBegin:
-        enter(args[0], args[1]);
-        break;
-      case OPS.beginGroup: {
-        const group = (args[0] ?? {}) as { matrix?: unknown; bbox?: unknown };
-        enter(group.matrix, group.bbox);
-        break;
-      }
-      case OPS.setFillRGBColor:
-        state = { ...state, whiteFill: isWhite(args[0]) };
-        break;
-      case OPS.setFillColorN:
-      case OPS.setFillTransparent:
-        state = { ...state, whiteFill: false };
-        break;
-      case OPS.clip:
-      case OPS.eoClip:
-        pendingClip = true;
-        break;
-      case OPS.constructPath: {
-        const operation = args[0] as number;
-        const bounds = toBox(args[2]);
-        // Paper-coloured fills are background, not content.
-        if (bounds && paintingPaths.has(operation) && !(state.whiteFill && fillOnlyPaths.has(operation))) {
-          paint(vectors, bounds);
-        }
-        if (pendingClip && bounds) {
-          state = { ...state, clip: intersect(transformBox(state.matrix, bounds), state.clip) ?? [0, 0, -1, -1] };
-        }
-        pendingClip = false;
-        break;
-      }
-      case OPS.shadingFill:
-        if (state.clip[0] <= state.clip[2]) vectors.push(state.clip);
-        break;
-      case OPS.paintSolidColorImageMask:
-        paint(vectors, unitSquare);
-        break;
-      case OPS.paintImageXObject:
-      case OPS.paintImageMaskXObject:
-      case OPS.paintInlineImageXObject:
-        paint(images, unitSquare);
-        break;
-      case OPS.paintImageXObjectRepeat: {
-        const [, scaleX, scaleY, positions] = args as [unknown, number, number, ArrayLike<number>];
-        for (let at = 0; at + 1 < positions.length; at += 2) {
-          paint(images, unitSquare, compose(state.matrix, [scaleX, 0, 0, scaleY, positions[at]!, positions[at + 1]!]));
-        }
-        break;
-      }
-      case OPS.paintImageMaskXObjectRepeat: {
-        const [, a, b, c, d, positions] = args as [unknown, number, number, number, number, ArrayLike<number>];
-        for (let at = 0; at + 1 < positions.length; at += 2) {
-          paint(images, unitSquare, compose(state.matrix, [a, b, c, d, positions[at]!, positions[at + 1]!]));
-        }
-        break;
-      }
-      case OPS.paintImageMaskXObjectGroup:
-      case OPS.paintInlineImageXObjectGroup: {
-        const entries = (fnArray[index] === OPS.paintImageMaskXObjectGroup ? args[0] : args[1]) as { transform?: unknown }[];
-        for (const entry of entries) {
-          const matrix = toMatrix(entry.transform);
-          if (matrix) paint(images, unitSquare, compose(state.matrix, matrix));
-        }
-        break;
-      }
-    }
-  }
-  return { images, vectors, complete };
 }
 
 function gapBetween(a: Box, b: Box) {
@@ -191,8 +25,7 @@ function isRule(box: Box) {
 
 /** A border around most of the page must not swallow the drawings inside it. */
 function encloses(outer: Box, inner: Box, crop: Box) {
-  const area = (box: Box) => (box[2] - box[0]) * (box[3] - box[1]);
-  return area(outer) > area(crop) * 0.5 && area(inner) < area(outer) * 0.8 &&
+  return areaOf(outer) > areaOf(crop) * 0.5 && areaOf(inner) < areaOf(outer) * 0.8 &&
     outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
 }
 
@@ -264,23 +97,43 @@ function cluster(boxes: readonly Box[], crop: Box, gap: number): Box[] {
   return merged;
 }
 
+/**
+ * Whether the words on a picture are invisible, as in a scan with a text layer. They are
+ * painted with an invisible mode, or the picture was painted over them.
+ */
+function hidesText(box: Box, images: readonly Shape[], glyphs: readonly Glyph[]) {
+  let hidden = 0;
+  let seen = 0;
+  for (const { from: [x, y], text, visible, order } of glyphs) {
+    if (x < box[0] || x > box[2] || y < box[1] || y > box[3] || !text.trim()) continue;
+    const covered = images.some((image) => image.order > order &&
+      x >= image.box[0] && x <= image.box[2] && y >= image.box[1] && y <= image.box[3]);
+    if (visible && !covered) seen += 1;
+    else hidden += 1;
+  }
+  return hidden > seen;
+}
+
+/** Groups what was painted into pictures and drawings. */
 export function extractGraphics(
-  operators: OperatorList,
+  { images, vectors, glyphs }: { images: readonly Shape[]; vectors: readonly Shape[]; glyphs: readonly Glyph[] },
   crop: Box,
   toCanonical: (box: Box) => NormBox,
 ): { regions: GraphicRegion[]; complete: boolean } {
-  const painted = readPaintedBounds(operators, crop);
-  const pageArea = (crop[2] - crop[0]) * (crop[3] - crop[1]);
-  const area = (box: Box) => (box[2] - box[0]) * (box[3] - box[1]);
-  // A fill covering the whole page is paper colour. Specks cannot carry content.
-  const vectors = painted.vectors.filter((box) =>
-    area(box) < pageArea * 0.95 && Math.max(box[2] - box[0], box[3] - box[1]) >= 1);
-  const images = painted.images.filter((box) => box[2] - box[0] >= 2 && box[3] - box[1] >= 2);
+  const isBackdrop = ({ box }: Shape) => areaOf(box) >= areaOf(crop) * 0.95;
+  // Specks cannot carry content.
+  const drawn = vectors.filter((shape) =>
+    !isBackdrop(shape) && Math.max(shape.box[2] - shape.box[0], shape.box[3] - shape.box[1]) >= 1);
+  const pictures = images.filter(({ box }) => box[2] - box[0] >= 2 && box[3] - box[1] >= 2);
 
   const regions: GraphicRegion[] = [
     // Scanners often slice one picture into touching strips.
-    ...cluster(images, crop, 1.5).map((box) => ({ kind: 'image' as const, bbox: toCanonical(box) })),
-    ...cluster(vectors, crop, clusterGap).map((box) => ({ kind: 'vector' as const, bbox: toCanonical(box) })),
+    ...cluster(pictures.map(({ box }) => box), crop, 1.5).map((box) => ({
+      kind: 'image' as const, bbox: toCanonical(box), ...(hidesText(box, pictures, glyphs) ? { hiddenText: true as const } : {}),
+    })),
+    ...cluster(drawn.map(({ box }) => box), crop, clusterGap).map((box) => ({ kind: 'vector' as const, bbox: toCanonical(box) })),
   ];
-  return { regions: regions.slice(0, maxRegions), complete: painted.complete && regions.length <= maxRegions };
+  // Coloured paper is reported, but it must not touch the drawings on top of it.
+  if (vectors.some(isBackdrop)) regions.push({ kind: 'vector', bbox: [0, 0, 1, 1] });
+  return { regions: regions.slice(0, maxRegions), complete: regions.length <= maxRegions };
 }

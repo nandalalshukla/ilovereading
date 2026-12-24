@@ -1,5 +1,5 @@
 import { isTextBlock } from '../document/model';
-import type { Block, TextRange } from '../document/model';
+import type { Block, InlineStyle, RegionBlock, TextRange } from '../document/model';
 
 /** Part of a block on one page. Regions always have start = end = 0. */
 export type Fragment = {
@@ -8,6 +8,9 @@ export type Fragment = {
   end: number;
   isStart: boolean;
   isEnd: boolean;
+  /** Added space that puts the text after a heading or picture back on whole lines. */
+  above: number;
+  below: number;
 };
 
 export type BookPage = { fragments: Fragment[]; height: number };
@@ -20,6 +23,9 @@ export type MeasuredBlock = {
   /** UTF-16 length, 0 for regions. */
   length: number;
   keepWithNext: boolean;
+  /** Spaced as one unit with the next block, such as a picture with its caption. */
+  joinsNext: boolean;
+  startsPage: boolean;
   /** Bottom of each line from the top of the block. Null when the block cannot be split. */
   lines: (() => number[]) | null;
   /** First text offset on a line. */
@@ -29,15 +35,18 @@ export type MeasuredBlock = {
 const minimumLines = 2;
 // Browsers lay out in 1/64 px steps, so exact comparisons can push a line that fits.
 const tolerance = 0.5;
+/** Added space goes mostly above, so a heading stays closer to its own text. */
+const shareAbove = 0.6;
 
 /** Takes blocks in order, so measuring can stop to let the browser respond. */
-export function createPaginator(pageHeight: number) {
+export function createPaginator(pageHeight: number, line: number) {
   const pages: BookPage[] = [];
   let page: BookPage = { fragments: [], height: 0 };
   let waiting: MeasuredBlock[] = [];
 
   const isEmpty = () => page.fragments.length === 0;
   const gapOf = (block: MeasuredBlock) => (isEmpty() ? 0 : block.gap);
+  const wholeLines = (height: number) => Math.max(0, Math.ceil((height - tolerance) / line)) * line;
 
   function finishPage() {
     if (isEmpty()) return;
@@ -45,11 +54,12 @@ export function createPaginator(pageHeight: number) {
     page = { fragments: [], height: 0 };
   }
 
-  function push(block: MeasuredBlock, start: number, end: number, height: number) {
-    page.height += gapOf(block) + height;
-    page.fragments.push({
-      blockIndex: block.blockIndex, start, end, isStart: start === 0, isEnd: end === block.length,
-    });
+  function push(block: MeasuredBlock, start: number, end: number, height: number, above: number, settles: boolean) {
+    const isEnd = end === block.length;
+    const bottom = page.height + gapOf(block) + above + height;
+    const below = isEnd && settles ? Math.max(0, wholeLines(bottom) - bottom) : 0;
+    page.height = bottom + below;
+    page.fragments.push({ blockIndex: block.blockIndex, start, end, isStart: start === 0, isEnd, above, below });
   }
 
   function minimumHeight(block: MeasuredBlock) {
@@ -57,22 +67,25 @@ export function createPaginator(pageHeight: number) {
     return lines.length > minimumLines * 2 - 1 ? lines[minimumLines - 1]! : block.height;
   }
 
-  function place(block: MeasuredBlock) {
-    if (page.height + gapOf(block) + block.height <= pageHeight + tolerance) {
-      push(block, 0, block.length, block.height);
+  /** `settles` ends the block on a whole line, whatever its own height is. */
+  function place(block: MeasuredBlock, spaceAbove: number, settles: boolean) {
+    const above = isEmpty() ? 0 : spaceAbove;
+    if (page.height + gapOf(block) + above + block.height <= pageHeight + tolerance) {
+      push(block, 0, block.length, block.height, above, settles);
       return;
     }
     const lines = block.lines?.() ?? [];
     if (lines.length < 2) {
       finishPage();
-      push(block, 0, block.length, block.height);
+      push(block, 0, block.length, block.height, 0, settles);
       return;
     }
 
     let first = 0;
     while (first < lines.length) {
       const top = first === 0 ? 0 : lines[first - 1]!;
-      const available = pageHeight + tolerance - page.height - (first === 0 ? gapOf(block) : 0);
+      const lead = first === 0 && !isEmpty() ? above : 0;
+      const available = pageHeight + tolerance - page.height - (first === 0 ? gapOf(block) + lead : 0);
       let next = first;
       while (next < lines.length && lines[next]! - top <= available) next += 1;
       const isFinal = next === lines.length;
@@ -85,27 +98,41 @@ export function createPaginator(pageHeight: number) {
       next = Math.max(next, first + 1);
       const start = first === 0 ? 0 : block.offsetAtLine(first);
       const end = next === lines.length ? block.length : block.offsetAtLine(next);
-      push(block, start, end, lines[next - 1]! - top);
+      push(block, start, end, lines[next - 1]! - top, lead, settles);
       first = next;
       if (first < lines.length) finishPage();
     }
   }
 
   function flush() {
-    if (waiting.length === 0) return;
-    let needed = 0;
+    const groups: MeasuredBlock[][] = [];
     waiting.forEach((block, index) => {
-      needed += index === 0 ? gapOf(block) : block.gap;
-      needed += index === waiting.length - 1 ? minimumHeight(block) : block.height;
+      if (index > 0 && waiting[index - 1]!.joinsNext) groups.at(-1)!.push(block);
+      else groups.push([block]);
+    });
+    const heightOf = (group: readonly MeasuredBlock[], last: number) => group.reduce((sum, block, index) => (
+      sum + (index === 0 ? 0 : block.gap) + (index === group.length - 1 ? last : block.height)
+    ), 0);
+
+    let needed = 0;
+    groups.forEach((group, index) => {
+      const last = group.at(-1)!;
+      needed += index === 0 ? gapOf(group[0]!) : group[0]!.gap;
+      needed += wholeLines(heightOf(group, index === groups.length - 1 ? minimumHeight(last) : last.height));
     });
     if (page.height + needed > pageHeight + tolerance) finishPage();
-    waiting.forEach(place);
+    for (const group of groups) {
+      const height = heightOf(group, group.at(-1)!.height);
+      const above = Math.max(0, wholeLines(height) - height) * shareAbove;
+      group.forEach((block, index) => place(block, index === 0 ? above : 0, index === group.length - 1));
+    }
     waiting = [];
   }
 
   return {
     pages,
     add(block: MeasuredBlock) {
+      if (block.startsPage && waiting.length === 0) finishPage();
       waiting.push(block);
       if (!block.keepWithNext) flush();
     },
@@ -129,7 +156,7 @@ export function createChunker(targetHeight: number) {
     pages,
     add(block: MeasuredBlock) {
       page.height += block.gap + block.height;
-      page.fragments.push({ blockIndex: block.blockIndex, start: 0, end: block.length, isStart: true, isEnd: true });
+      page.fragments.push({ blockIndex: block.blockIndex, start: 0, end: block.length, isStart: true, isEnd: true, above: 0, below: 0 });
       if (page.height >= targetHeight) finishChunk();
     },
     finish() {
@@ -139,14 +166,50 @@ export function createChunker(targetHeight: number) {
   };
 }
 
-/** Headings stay with their text, and pictures stay with the caption on either side. */
-export function keepsWithNext(blocks: readonly Block[], index: number) {
+const hasCaptionBelow = (blocks: readonly Block[], index: number) => (
+  blocks[index]?.type === 'region' && blocks[index + 1]?.type === 'caption'
+);
+
+/** The picture whose caption this is, when the caption comes after it. */
+export function pictureAbove(blocks: readonly Block[], index: number): RegionBlock | null {
+  const picture = blocks[index - 1];
+  return blocks[index]?.type === 'caption' && picture?.type === 'region' ? picture : null;
+}
+
+/** Pictures and the caption on either side form one unit, and so do the headings of one chapter. */
+export function joinsNext(blocks: readonly Block[], index: number) {
   const block = blocks[index];
   const next = blocks[index + 1];
-  if (!block || !next) return false;
-  return block.type === 'heading'
-    || (block.type === 'region' && next.type === 'caption')
-    || (block.type === 'caption' && next.type === 'region' && blocks[index - 1]?.type !== 'region');
+  return (block?.type === 'heading' && next?.type === 'heading')
+    || hasCaptionBelow(blocks, index)
+    || (block?.type === 'caption' && next?.type === 'region' && !pictureAbove(blocks, index));
+}
+
+/** Headings also stay with their text. */
+export function keepsWithNext(blocks: readonly Block[], index: number) {
+  return joinsNext(blocks, index) || (blocks[index]?.type === 'heading' && index < blocks.length - 1);
+}
+
+/** Share of the source page that has to stay empty before a chapter counts as starting on a new page. */
+const emptyShare = 0.1;
+
+/** Headings that the PDF put at the top of a page after leaving the previous one unfinished. */
+export function chapterStarts(blocks: readonly Block[]): ReadonlySet<number> {
+  const bottoms = new Map<number, number>();
+  for (const { sources } of blocks) {
+    for (const { pageIndex, bbox } of sources) bottoms.set(pageIndex, Math.max(bottoms.get(pageIndex) ?? 0, bbox[3]));
+  }
+  const sorted = [...bottoms.values()].sort((a, b) => a - b);
+  // Most pages end where the text area does. A footnote or a figure may reach lower.
+  const usualBottom = sorted[Math.floor((sorted.length - 1) * 0.75)] ?? 1;
+  const starts = new Set<number>();
+  blocks.forEach((block, index) => {
+    const before = blocks[index - 1]?.sources.at(-1);
+    const first = block.sources[0];
+    if (block.type !== 'heading' || !before || !first || first.pageIndex <= before.pageIndex) return;
+    if (before.bbox[3] < usualBottom - emptyShare || first.pageIndex > before.pageIndex + 1) starts.add(index);
+  });
+  return starts;
 }
 
 export function pageAt(pages: readonly BookPage[], blockIndex: number, offset: number) {
@@ -163,25 +226,40 @@ export function pageAt(pages: readonly BookPage[], blockIndex: number, offset: n
 
 export type TextPart = { text: string; start: number; highlightIds: string[] };
 
-/** Cuts a fragment's text where highlights begin and end. */
-export function splitByHighlights(
-  text: string, start: number, end: number, highlights: readonly { id: string; range: TextRange }[],
-): TextPart[] {
+/** Offsets where the text has to be cut so that no range covers only part of a piece. */
+function cutsBetween(start: number, end: number, ranges: readonly { start: number; end: number }[]) {
   const cuts = new Set([start, end]);
-  for (const { range } of highlights) {
+  for (const range of ranges) {
     if (range.start > start && range.start < end) cuts.add(range.start);
     if (range.end > start && range.end < end) cuts.add(range.end);
   }
   const offsets = [...cuts].sort((a, b) => a - b);
-  return offsets.slice(0, -1).map((from, index) => {
-    const to = offsets[index + 1]!;
-    return {
-      text: text.slice(from, to),
-      start: from,
-      highlightIds: highlights.filter(({ range }) => range.start <= from && range.end >= to).map(({ id }) => id),
-    };
-  });
+  return offsets.slice(0, -1).map((from, index) => ({ from, to: offsets[index + 1]! }));
 }
+
+/** Cuts a fragment's text where highlights begin and end. */
+export function splitByHighlights(
+  text: string, start: number, end: number, highlights: readonly { id: string; range: TextRange }[],
+): TextPart[] {
+  return cutsBetween(start, end, highlights.map(({ range }) => range)).map(({ from, to }) => ({
+    text: text.slice(from, to),
+    start: from,
+    highlightIds: highlights.filter(({ range }) => range.start <= from && range.end >= to).map(({ id }) => id),
+  }));
+}
+
+export function splitByStyles(text: string, start: number, end: number, styles: readonly InlineStyle[]) {
+  return cutsBetween(start, end, styles).map(({ from, to }) => ({
+    text: text.slice(from, to),
+    start: from,
+    kinds: [...new Set(styles.filter((style) => style.start <= from && style.end >= to).map(({ kind }) => kind))],
+  }));
+}
+
+const listMarker = /^(?:[^\p{L}\p{N}\s]|\(?(?:\d{1,3}|\p{L}|[ivx]{1,5})[.)]|\[\d{1,3}\])\s+/iu;
+
+/** Length of a typed bullet or number with its space, or 0 when the source only drew one. */
+export const markerLength = (text: string) => listMarker.exec(text)?.[0].length ?? 0;
 
 export function firstTextOffset(blocks: readonly Block[], fragment: Fragment) {
   const block = blocks[fragment.blockIndex];

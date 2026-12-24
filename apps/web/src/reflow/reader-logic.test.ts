@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { coverageNotes, formatPages } from './coverage-notes';
-import { createLocator } from './locator';
+import { coverageNotes, formatPages, plainSummary } from './coverage-notes';
+import { createLocator, sourcePagesOf } from './locator';
 import { placeHighlights } from './session';
 import { bookGeometry, defaultSettings } from './settings';
 import { cropSize, displayBox } from './source-geometry';
 import { sampleDocument } from './test-support';
-import { dragCompletes, mountedPages, requestTurn } from './turn';
+import { evenLines } from './text-lines';
+import { dragCompletes, leafAt, mountedPages, requestTurn, turnDistance } from './turn';
 
 describe('page turns', () => {
   it('starts, reverses and continues turns', () => {
@@ -30,6 +31,22 @@ describe('page turns', () => {
     expect(dragCompletes(0.01, 2)).toBe(false);
   });
 
+  it('keeps the raised leaf within the space around the book and its edge under the finger', () => {
+    const [width, height, room] = [559, 713, 15];
+    const distance = turnDistance(width, height, room);
+    let previous = Infinity;
+    for (let step = 0; step <= 40; step += 1) {
+      const { degrees, edge, lift } = leafAt(step / 40, width, 2, distance);
+      const raised = width * Math.sin(degrees * Math.PI / 180);
+      expect((height / 2) * (distance / (distance - raised) - 1)).toBeLessThanOrEqual(room + 0.1);
+      expect(edge).toBeLessThan(previous);
+      expect(lift).toBeGreaterThanOrEqual(0);
+      previous = edge;
+    }
+    expect(leafAt(0, width, 2, distance)).toEqual({ degrees: 0, edge: width, lift: 0 });
+    expect(leafAt(1, width, 1, distance).degrees).toBeCloseTo(90);
+  });
+
   it('mounts only the neighbouring spreads', () => {
     expect(mountedPages(0, 400, 2)).toEqual([0, 1, 2, 3]);
     expect(mountedPages(100, 400, 2)).toEqual([198, 199, 200, 201, 202, 203]);
@@ -47,10 +64,16 @@ describe('page size', () => {
   });
 
   it('keeps text inside a phone page and whole lines on it', () => {
-    const { contentWidth, contentHeight, pageWidth } = bookGeometry(360, 640, defaultSettings);
+    const { contentWidth, contentHeight, pageWidth, line } = bookGeometry(360, 640, defaultSettings);
     expect(pageWidth).toBe(360);
     expect(contentWidth).toBe(288);
-    expect(contentHeight / (18 * 1.55)).toBeCloseTo(Math.round(contentHeight / (18 * 1.55)));
+    expect(line).toBe(28);
+    expect(contentHeight % line).toBe(0);
+  });
+
+  it('divides body text into even lines and nothing else', () => {
+    expect(evenLines(84, 28)).toEqual([28, 56, 84]);
+    expect(evenLines(90, 28)).toBeNull();
   });
 });
 
@@ -79,20 +102,55 @@ describe('notes about the text', () => {
     expect(formatPages([0, 2, 4])).toBe('pages 1, 3 and 5');
   });
 
-  it('lists warnings before what was left out', () => {
+  const page = { totalRuns: 3, inBlocks: 3, inRegions: 0, excluded: [], warnings: [] };
+
+  it('lists warnings first, then every removed header', () => {
     const document = sampleDocument([{ id: 'a', text: 'Text' }, { id: 'b', region: true }]);
     const box = [0, 0, 1, 0.1] as const;
+    const header = (text: string) => ({ text, bbox: box, reason: 'running-header' as const });
     document.coverage = [
-      { pageIndex: 0, totalRuns: 3, inBlocks: 1, inRegions: 1, warnings: ['uncertain-order'], excluded: [{ text: 'THE HARBOUR', bbox: box, reason: 'running-header' }] },
-      { pageIndex: 1, totalRuns: 3, inBlocks: 1, inRegions: 0, warnings: ['uncertain-order'], excluded: [{ text: 'THE HARBOUR', bbox: box, reason: 'running-header' }] },
+      { ...page, pageIndex: 0, inBlocks: 1, inRegions: 1, warnings: ['uncertain-order'], excluded: [header('THE HARBOUR')] },
+      { ...page, pageIndex: 1, inBlocks: 1, warnings: ['uncertain-order'], excluded: [header('Question 1')] },
     ];
-    expect(coverageNotes(document).map(({ text }) => text)).toEqual([
-      'The text may be in the wrong order: PDF pages 1–2.',
-      'Some text could not be placed: PDF page 2.',
-      '1 part is shown as a picture of the original, because turning the layout into text could change its meaning: PDF page 1.',
-      'Repeated page headers are left out of the text: “THE HARBOUR”, PDF pages 1–2.',
+    expect(coverageNotes(document)).toEqual([
+      { kind: 'warning', text: 'The text may be in the wrong order: PDF pages 1–2.' },
+      { kind: 'warning', text: 'Some text could not be placed: PDF page 2.' },
+      { kind: 'left-out', text: 'Repeated page headers on PDF pages 1–2.', removed: ['“THE HARBOUR” on page 1', '“Question 1” on page 2'] },
+      { kind: 'picture', text: '1 part is shown as a picture of the original, because turning the layout into text could change its meaning: PDF page 1.' },
     ]);
   });
+
+  it('always says when text came from a scan, even a clear one', () => {
+    const document = sampleDocument([{ id: 'a', text: 'Typed' }, { id: 'b', text: 'Read' }, { id: 'c', text: 'Read' }]);
+    document.blocks.slice(1).forEach((block, index) => {
+      block.origin = 'ocr';
+      block.sources = block.sources.map((source) => ({ ...source, pageIndex: index + 1 }));
+    });
+    document.coverage = [0, 1, 2].map((pageIndex) => ({ ...page, pageIndex }));
+    expect(coverageNotes(document)).toEqual([
+      { kind: 'warning', text: 'The text on PDF pages 2–3 was read from a scan. It may contain mistakes.' },
+    ]);
+  });
+
+  it('claims only what the ledger knows', () => {
+    const document = sampleDocument([{ id: 'a', text: 'Text' }]);
+    document.coverage = [{ ...page, pageIndex: 0 }];
+    expect(coverageNotes(document)).toEqual([]);
+    expect(plainSummary(document)).toBe('All the text found in the PDF is included.');
+    document.coverage[0]!.omittedGraphics = [{ bbox: [0, 0, 1, 0.1], reason: 'unplaced' }];
+    expect(coverageNotes(document).map(({ kind }) => kind)).toEqual(['left-out']);
+    document.coverage[0]!.warnings = ['graphics-omitted'];
+    expect(coverageNotes(document).map(({ kind }) => kind)).toEqual(['warning']);
+  });
+});
+
+it('names the source pages of the text on screen', () => {
+  const { blocks } = sampleDocument([{ id: 'a', text: '0123456789' }, { id: 'b', region: true }]);
+  blocks[0]!.sources = [0, 1].map((pageIndex) => ({ pageIndex, bbox: [0, 0, 1, 1], start: pageIndex * 5, end: pageIndex * 5 + 5 }));
+  blocks[1]!.sources = [{ pageIndex: 2, bbox: [0, 0, 1, 1], start: 0, end: 0 }];
+  expect(sourcePagesOf(blocks, [{ blockIndex: 0, start: 0, end: 5 }])).toEqual([0]);
+  expect(sourcePagesOf(blocks, [{ blockIndex: 0, start: 3, end: 10 }, { blockIndex: 1, start: 0, end: 0 }])).toEqual([0, 1, 2]);
+  expect(sourcePagesOf(blocks, [])).toBeNull();
 });
 
 it('keeps a highlight that cannot be placed visible as unplaced', () => {

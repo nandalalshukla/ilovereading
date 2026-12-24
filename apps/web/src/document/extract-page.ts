@@ -1,7 +1,12 @@
 import { AnnotationMode, OPS } from 'pdfjs-dist';
 import type { PDFPageProxy } from 'pdfjs-dist';
+import { abortable } from './abortable.ts';
+import { hasVisibleAnnotations } from './annotations.ts';
 import { extractGraphics } from './extract-graphics.ts';
+import { LineMarks } from './line-marks.ts';
 import type { GraphicRegion, NormBox, PageWarning, SourcePage, TextRun } from './model.ts';
+import { readOperators } from './read-operators.ts';
+import type { Painted } from './read-operators.ts';
 
 export const maxTextRuns = 20_000;
 export const maxTextUnits = 400_000;
@@ -11,16 +16,6 @@ type FontMetrics = { ascent: number; descent: number; vertical?: boolean };
 type FontTraits = { name: string | undefined; bold: boolean; italic: boolean };
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
-
-/** PDF.js work cannot be interrupted, so stop waiting for it instead. */
-export function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted();
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason as Error);
-    signal.addEventListener('abort', onAbort, { once: true });
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
-  });
-}
 
 const fontTimeout = 5_000;
 
@@ -68,17 +63,22 @@ export function looksGarbled(text: string) {
   const unreadable = visible.match(/[\uFFFD\p{Co}\p{Cc}]/gu)?.length ?? 0;
   if (unreadable / visible.length > 0.1) return true;
   // A missing character map usually yields shifted letters. These eight make up well over
-  // half of ordinary text in English and most languages written in Latin letters.
-  const letters = visible.match(/[a-z]/gi) ?? [];
+  // half of ordinary text in English and most languages written in Latin letters. Letters
+  // that stand alone, as in a chart or a word search, follow no such pattern.
+  const letters = text.match(/[a-z]{2,}/gi)?.join('') ?? '';
   if (letters.length < 100 || letters.length < visible.length * 0.5) return false;
-  const common = letters.filter((letter) => /[eaionstr]/i.test(letter)).length;
+  const common = letters.match(/[eaionstr]/gi)?.length ?? 0;
   return common / letters.length < 0.42;
 }
 
+/** Coloured paper holds nothing to read. */
+const isBackdrop = (kind: GraphicRegion['kind'], area: number) => kind === 'vector' && area >= 0.95;
+
 function covered(regions: readonly GraphicRegion[], width: number, height: number) {
-  return regions.reduce((total, { bbox }) => {
+  return regions.reduce((total, { kind, bbox }) => {
     const isRule = Math.min((bbox[2] - bbox[0]) * width, (bbox[3] - bbox[1]) * height) <= 4;
-    return isRule ? total : total + (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]);
+    const area = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]);
+    return isRule || isBackdrop(kind, area) ? total : total + area;
   }, 0);
 }
 
@@ -95,7 +95,7 @@ function needsOcr(runs: readonly TextRun[], graphics: readonly GraphicRegion[], 
   return covered(bare, width, height) > 0.1;
 }
 
-async function readRuns(page: PDFPageProxy, crop: Box, signal: AbortSignal) {
+async function readRuns(page: PDFPageProxy, crop: Box, fixedWidthFonts: ReadonlySet<string>, signal: AbortSignal) {
   const [cropX0, cropY0, cropX1, cropY1] = crop;
   const height = cropY1 - cropY0;
   const runs: TextRun[] = [];
@@ -173,6 +173,7 @@ async function readRuns(page: PDFPageProxy, crop: Box, signal: AbortSignal) {
             ...(font.name === undefined ? {} : { fontName: font.name }),
             ...(font.bold ? { bold: true } : {}),
             ...(font.italic ? { italic: true } : {}),
+            ...(fixedWidthFonts.has(item.fontName) ? { monospaced: true as const } : {}),
           });
         }
         if (truncated) break;
@@ -213,15 +214,13 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
   const warnings: PageWarning[] = [];
 
   // Drawing first: reading the operators is what makes PDF.js publish font names.
-  let graphics: GraphicRegion[] = [];
+  let painted: Painted | undefined;
   try {
     const operators = await abortable(
       page.getOperatorList({ annotationMode: AnnotationMode.DISABLE }), signal,
     );
     await abortable(waitForFonts(page, operators.fnArray, operators.argsArray), signal);
-    const found = extractGraphics(operators, crop, (box) => canonicalBox(box, crop));
-    graphics = found.regions;
-    if (!found.complete) warnings.push('graphics-unreadable');
+    painted = readOperators(operators, crop);
   } catch {
     signal.throwIfAborted();
     warnings.push('graphics-unreadable');
@@ -229,16 +228,36 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
 
   let runs: TextRun[] = [];
   try {
-    const text = await readRuns(page, crop, signal);
+    const text = await readRuns(page, crop, painted?.fixedWidthFonts ?? new Set(), signal);
     runs = text.runs;
     if (text.truncated) warnings.push('text-truncated');
   } catch {
     signal.throwIfAborted();
     warnings.push('text-unreadable');
   }
+
+  let graphics: GraphicRegion[] = [];
+  if (painted) {
+    const { images, vectors, glyphs } = painted;
+    const line = new LineMarks(runs, glyphs, crop);
+    line.strikeThrough(vectors);
+    const marks = line.findMarks(images, vectors);
+    runs = line.runs;
+    const unused = (shapes: Painted['images']) => shapes.filter((shape) => !line.used.has(shape));
+    const found = extractGraphics({ images: unused(images), vectors: unused(vectors), glyphs }, crop, (box) => canonicalBox(box, crop));
+    graphics = [...found.regions, ...marks];
+    if (!painted.complete || !found.complete) warnings.push('graphics-unreadable');
+    if (line.uncertain) warnings.push('meaning-marks-lost');
+  }
   if (looksGarbled(runs.map((run) => run.text).join(' '))) warnings.push('possible-garbled-text');
   if (needsOcr(runs, graphics, width, height)) warnings.push('ocr-required');
+  if (await hasVisibleAnnotations(page, crop, signal)) warnings.push('annotations-not-in-text');
 
   const unit = page.userUnit || 1;
-  return { pageIndex: page.pageNumber - 1, width: width * unit, height: height * unit, runs, graphics, warnings };
+  const rotation = ((page.rotate % 360) + 360) % 360;
+  return {
+    pageIndex: page.pageNumber - 1, width: width * unit, height: height * unit,
+    ...(rotation === 90 || rotation === 180 || rotation === 270 ? { rotation } : {}),
+    runs, graphics, warnings,
+  };
 }

@@ -11,6 +11,7 @@
 | `ocr/canonical-words.ts` | `toCanonicalRuns(words, viewport)` and its inverse for boxes, `toRasterBox`. |
 | `ocr/merge-runs.ts` | `mergeRuns(digital, ocr, trustedConfidence)` returns `runs`, `dropped` with reasons, and a verdict on the digital layer. |
 | `ocr/prepare-raster.ts` | Measures grain and uneven paper, and cleans the raster. |
+| `ocr/find-ink.ts` | `findUnreadInk(raster, { words, scans, dpi, noise })` finds drawings that no word explains, or returns null when it cannot tell. |
 | `english-ocr.ts` | `recognizeEnglish` as before, now with a shared worker. |
 
 Notes for the caller
@@ -100,7 +101,9 @@ The highest mean among bad pages was 76.7 and the lowest among good pages was 85
 
 ## Failed and open cases
 
-- Confidence says nothing about text Tesseract never detected. Cleaning fixed the two causes found here. Others may exist, and such a page would carry no warning. Comparing ink with word boxes is a possible check.
+- Confidence says nothing about text Tesseract never detected. Cleaning fixed the two causes found here. Others may exist. Ink outside the word boxes is now shown as a picture, which covers a missed line of ordinary size. On `noisy-faded.pdf` the page number was neither read nor shown, so small faint text can still be lost.
+- The ink check was tried on the six corpus files, five scan fixtures and the reviewer's synthetic scans. It found every drawing and reported nothing on pages of plain text, except a page number that OCR had missed. It takes about 15 ms per page, plus the 100 dpi rendering for scans with a text layer. No real scan was tested.
+- Missed page numbers become small pictures, unless they return at the same height on three pages. Then they are left out and recorded.
 - Scans near 50 dpi, or 100 dpi with heavy noise, are unusable. They were flagged. A page near 60 dpi can hold 4% errors without a flag.
 - Upside-down pages, and pages turned so the text runs upwards, are read as nonsense and flagged. Text running downwards was read correctly. There is no automatic orientation.
 - A hidden digital layer is detected only by disagreement with OCR. Automatic OCR skips a scan that already has a full, readable-looking text layer, so a wrong layer there needs `force` or a `possible-garbled-text` warning.

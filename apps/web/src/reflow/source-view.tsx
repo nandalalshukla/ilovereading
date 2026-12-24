@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { ActionButton } from '../action-button';
 import type { NormBox } from '../document/model';
 import { displayBox } from './source-geometry';
 import type { SourcePageSize } from './source-geometry';
@@ -9,15 +10,16 @@ const wholePage: NormBox = [0, 0, 1, 1];
 
 export type SourceHighlight = { id: string; pageIndex: number; box: NormBox };
 
-export function SourceView({ pdf, initialPage, highlights, onClose }: {
+export function SourceView({ pdf, initialPage, startsLarge, highlights, onClose }: {
   pdf: PDFDocumentProxy;
   initialPage: number;
+  startsLarge: boolean;
   highlights: readonly SourceHighlight[];
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [pageIndex, setPageIndex] = useState(initialPage);
-  const [isLarge, setIsLarge] = useState(false);
+  const [isLarge, setIsLarge] = useState(startsLarge);
 
   useEffect(() => {
     const element = dialog.current;
@@ -30,8 +32,8 @@ export function SourceView({ pdf, initialPage, highlights, onClose }: {
       <header className="reflow-source-bar">
         <h4 id="reflow-source-title" aria-live="polite">Original page {pageIndex + 1} of {pdf.numPages}</h4>
         <div className="reflow-buttons">
-          <button type="button" disabled={pageIndex === 0} onClick={() => setPageIndex(pageIndex - 1)}>Previous</button>
-          <button type="button" disabled={pageIndex >= pdf.numPages - 1} onClick={() => setPageIndex(pageIndex + 1)}>Next</button>
+          <ActionButton disabled={pageIndex === 0} onClick={() => setPageIndex(pageIndex - 1)}>Previous</ActionButton>
+          <ActionButton disabled={pageIndex >= pdf.numPages - 1} onClick={() => setPageIndex(pageIndex + 1)}>Next</ActionButton>
           <button type="button" aria-pressed={isLarge} onClick={() => setIsLarge(!isLarge)}>Enlarge</button>
           <button type="button" onClick={onClose}>Close</button>
         </div>
@@ -65,7 +67,7 @@ function SourcePageView({ pdf, pageIndex, isLarge, highlights }: {
       const area = canvas.current.closest('.reflow-source-scroll');
       const room = area ? area.clientWidth - 32 : measured.width;
       const fit = Math.min(room, measured.width * 1.5);
-      const shownWidth = isLarge ? Math.max(fit * 1.8, measured.width) : fit;
+      const shownWidth = isLarge ? Math.max(fit * 1.8, measured.width * 1.5) : fit;
       setSize({ ...measured, shownWidth });
       await renderCrop(pdf, pageIndex, wholePage, canvas.current, shownWidth, signal);
       if (!signal.aborted) setState('ready');

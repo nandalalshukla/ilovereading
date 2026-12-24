@@ -9,9 +9,9 @@ const maxTextUnits = 100_000;
 const maxTextRuns = 4_000;
 
 export async function readPdf(file: Blob) {
-  if (file.size > maxPdfBytes) throw new Error('This lab accepts PDFs up to 32 MiB.');
+  if (file.size > maxPdfBytes) throw new Error('This PDF is too large to open here. The limit is 32 MB.');
   const header = new TextDecoder().decode(await file.slice(0, 1024).arrayBuffer());
-  if (!header.includes('%PDF-')) throw new Error('The selected file has no PDF header.');
+  if (!header.includes('%PDF-')) throw new Error('This file is not a PDF.');
   return new Uint8Array(await file.arrayBuffer());
 }
 

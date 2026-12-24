@@ -1,10 +1,11 @@
-import { centerInside, median, middleOf, unionAll, widthOf } from './geometry.ts';
+import { centerInside, heightOf, median, middleOf, overlap, unionAll, widthOf } from './geometry.ts';
 import type { Box } from './geometry.ts';
 import {
   isRegion, isTabular, segmentText, toRows,
 } from './layout.ts';
 import type { Leaf, Region, Row, Segment } from './layout.ts';
-import { belongsToEquation, captionStart, findPlainTable, isEquation } from './regions.ts';
+import { belongsToEquation, captionStart, findPlainTable, isEquation, isWordless } from './regions.ts';
+import { endsSentence, isMonospaced } from './text.ts';
 
 export type TextDraft = {
   kind: 'text';
@@ -18,7 +19,11 @@ export type TextDraft = {
   indented: boolean;
   /** The last line runs to the right margin, so the paragraph may not be finished. */
   full: boolean;
+  /** The last line comes close enough to the margin for unjustified text to go on. */
+  nearlyFull: boolean;
   isolated: boolean;
+  /** A cell of rows that are read across. */
+  cell: boolean;
 };
 export type RegionDraft = {
   kind: 'region';
@@ -29,8 +34,19 @@ export type RegionDraft = {
 };
 export type Draft = TextDraft | RegionDraft;
 
-export type ColumnEdges = { left: number; right: number; rows: number; pageIndex: number };
-type Item = { row: Row } | { region: Region };
+export type ColumnEdges = {
+  left: number;
+  right: number;
+  rows: number;
+  pageIndex: number;
+  /** Set when a single line says nothing about where its column ends. */
+  unknown?: true;
+};
+type Item = {
+  row: Row;
+  /** The rest of a line after something inline. Its position says nothing about paragraphs. */
+  follows?: 'text' | 'mark';
+} | { region: Region };
 export type Column = {
   items: Item[];
   edges: ColumnEdges;
@@ -38,13 +54,24 @@ export type Column = {
   pageIndex: number;
   /** Bullets that were drawn instead of typed. */
   marks: readonly Box[];
+  cell: boolean;
 };
 
-const bullet = /^[•◦▪▸‣●○■□–—*·-]\s+\S/;
+const bullet = /^[•◦▪▸‣●○■□–—*·\p{Co}-]\s+\S/u;
 const dash = /^[–—-]\s/;
 const enumerator = /^(?:\(?(?:\d{1,3}|[a-z]|[ivx]{1,5})[.)]|\[\d{1,3}\])\s+\S/i;
+const capitalLetter = /^([A-Z])\.\s+\S/;
 
-export const endsSentence = (text: string) => /[.!?:;…]["'”’)\]]*$/.test(text);
+/** "M. Rossi" begins with an initial. "B. Second point" follows an A or comes before a C. */
+function isInitial(row: Row, rows: readonly Row[]) {
+  const letter = capitalLetter.exec(row.text)?.[1];
+  if (!letter) return false;
+  const code = letter.charCodeAt(0);
+  return !rows.some(({ text }) => {
+    const other = capitalLetter.exec(text)?.[1];
+    return other !== undefined && Math.abs(other.charCodeAt(0) - code) === 1;
+  });
+}
 
 function sameSize(a: number, b: number, tolerance: number) {
   return Math.max(a, b) <= Math.min(a, b) * tolerance;
@@ -79,20 +106,75 @@ function placeDropCaps(segments: readonly Segment[], bodySize: number): Row[] {
   return [...rows, ...toRows(loose)].sort((a, b) => middleOf(a.box) - middleOf(b.box));
 }
 
+/** Consecutive lines in a typewriter face, whose line breaks and indents carry meaning. */
+function findCode(rows: readonly Row[], start: number) {
+  let end = start;
+  while (end < rows.length && isMonospaced(rows[end]!) && (end === start ||
+    middleOf(rows[end]!.box) - middleOf(rows[end - 1]!.box) < rows[end]!.size * 3.2)) end += 1;
+  return end - start >= 2 ? end : null;
+}
+
+/** Cuts a line at the things that stand between its words, so they keep their place in the sentence. */
+function placeInline(row: Row, inline: readonly Region[]): Item[] {
+  const all = row.segments.flatMap(({ pieces }) => pieces);
+  const rest = all.map(({ text }) => text).join(' ');
+  const isMath = inline.some(({ kind }) => kind === 'equation');
+  if (isMath && isWordless(rest)) {
+    // Nothing but symbols around the fraction, so the whole line is one formula.
+    const pieces = [...all, ...inline.flatMap((region) => region.pieces)];
+    return [{ region: { kind: 'equation', box: unionAll([row.box, ...inline.map(({ box }) => box)]), pieces } }];
+  }
+  const items: Item[] = [];
+  let follows: 'text' | 'mark' | undefined;
+  const add = (pieces: typeof all) => {
+    const segments = row.segments.flatMap((segment) => {
+      const own = segment.pieces.filter((piece) => pieces.includes(piece));
+      return own.length > 0 ? [{ pieces: own, box: unionAll(own.map(({ box }) => box)), size: segment.size }] : [];
+    });
+    if (segments.length === 0) return;
+    const [part] = toRows(segments);
+    items.push(follows ? { row: part!, follows } : { row: part! });
+  };
+  let left = all;
+  const middleX = (box: Box) => (box[0] + box[2]) / 2;
+  for (const region of [...inline].sort((a, b) => a.box[0] - b.box[0])) {
+    const before = left.filter(({ box }) => middleX(box) < middleX(region.box));
+    add(before);
+    items.push({ region });
+    follows = before.length > 0 || follows === 'text' ? 'text' : 'mark';
+    left = left.filter((piece) => !before.includes(piece));
+  }
+  add(left);
+  return items;
+}
+
+/** The line that a small picture stands in, if any. */
+function lineOf(region: Region, rows: readonly Row[]) {
+  const beside = rows.filter(({ box, size }) => overlap(box[1], box[3], region.box[1], region.box[3]) >
+    Math.min(heightOf(box), heightOf(region.box)) * 0.5 &&
+    region.box[0] < box[2] + size * 2 && region.box[2] > box[0] - size * 3);
+  if (beside.length === 0) return undefined;
+  const level = middleOf(region.box);
+  return beside.reduce((a, b) => Math.abs(middleOf(b.box) - level) < Math.abs(middleOf(a.box) - level) ? b : a);
+}
+
 /** Merges a leaf's segments into rows. Null when the rows look like columns nobody could separate. */
 export function readColumn(leaf: Leaf, pageIndex: number, bodySize: number, marks: readonly Box[]): Column | null {
-  const rows = placeDropCaps(leaf.flatMap((element) => isRegion(element) ? [] : [element.segment]), bodySize);
-  const regions: Region[] = leaf.flatMap((element) => isRegion(element) ? [element.region] : []);
+  const rows = placeDropCaps(leaf.elements.flatMap((element) => isRegion(element) ? [] : [element.segment]), bodySize);
+  const regions: Region[] = leaf.elements.flatMap((element) => isRegion(element) ? [element.region] : []);
   const kept: Row[] = [];
+  const codeRows = rows.filter(isMonospaced).length;
   for (let index = 0; index < rows.length; index += 1) {
-    const end = findPlainTable(rows, index, bodySize);
+    // A page set entirely in a typewriter face is prose, not a code sample.
+    const code = codeRows < rows.length * 0.6 ? findCode(rows, index) : null;
+    const end = code ?? findPlainTable(rows, index, bodySize);
     if (end === null) {
       kept.push(rows[index]!);
       continue;
     }
     const cells = rows.slice(index, end);
     regions.push({
-      kind: 'table',
+      kind: code ? 'unknown' : 'table',
       box: unionAll(cells.map(({ box }) => box)),
       pieces: cells.flatMap(({ segments }) => segments.flatMap(({ pieces }) => pieces)),
     });
@@ -109,8 +191,32 @@ export function readColumn(leaf: Leaf, pageIndex: number, bodySize: number, mark
     kept.length = 0;
   }
 
-  const items: Item[] = [...kept.map((row) => ({ row })), ...regions.map((region) => ({ region }))]
-    .sort((a, b) => middleOf('row' in a ? a.row.box : a.region.box) - middleOf('row' in b ? b.row.box : b.region.box));
+  // The empty cells or the frame of a scanned table are found apart from its words.
+  for (const table of regions.filter(({ kind }) => kind === 'table')) {
+    for (const part of regions.filter(({ kind, pieces }) => kind === 'figure' && pieces.length === 0)) {
+      const shared = overlap(table.box[1], table.box[3], part.box[1], part.box[3]);
+      const apart = Math.max(part.box[0] - table.box[2], table.box[0] - part.box[2]);
+      if (shared < Math.max(heightOf(table.box), heightOf(part.box)) * 0.7 || apart > bodySize) continue;
+      table.box = unionAll([table.box, part.box]);
+      regions.splice(regions.indexOf(part), 1);
+    }
+  }
+
+  // Small pictures in a line of text, whether or not they were found as marks.
+  const inline = new Map<Row, Region[]>();
+  const blocks: Region[] = [];
+  for (const region of regions) {
+    const line = region.inline || heightOf(region.box) < bodySize * 1.8 && region.pieces.length === 0 ? lineOf(region, kept) : undefined;
+    if (line) inline.set(line, [...inline.get(line) ?? [], region]);
+    else blocks.push(region);
+  }
+
+  const items: Item[] = [...kept.map((row): Item => ({ row })), ...blocks.map((region): Item => ({ region }))]
+    .sort((a, b) => middleOf('row' in a ? a.row.box : a.region.box) - middleOf('row' in b ? b.row.box : b.region.box))
+    .flatMap((item) => {
+      const within = 'row' in item ? inline.get(item.row) : undefined;
+      return 'row' in item && within ? placeInline(item.row, within) : [item];
+    });
 
   const lefts = new Map<number, number>();
   for (const { box } of kept) lefts.set(Math.round(box[0] / 3), (lefts.get(Math.round(box[0] / 3)) ?? 0) + 1);
@@ -121,14 +227,14 @@ export function readColumn(leaf: Leaf, pageIndex: number, bodySize: number, mark
     : Math.min(...kept.map(({ box }) => box[0]));
   const textRight = Math.max(...kept.map(({ box }) => box[2]));
   const reaching = kept.filter(({ box, size }) => box[2] > textRight - size * 0.5).length;
-  // Two lines ending together show the margin. Otherwise a figure is better evidence than one line.
-  const right = reaching >= 2 ? textRight : Math.max(textRight, ...regions.map(({ box }) => box[2]));
+  // Several lines show the margin themselves. Otherwise a figure is better evidence than one line.
+  const right = reaching >= 2 || kept.length >= 4 ? textRight : Math.max(textRight, ...regions.flatMap(({ kind, box }) => kind === 'unknown' ? [] : [box[2]]));
   const pitches: number[] = [];
   for (const [index, row] of kept.entries()) {
     const next = kept[index + 1];
     if (next && sameSize(row.size, next.size, 1.05)) pitches.push((middleOf(next.box) - middleOf(row.box)) / row.size);
   }
-  return { items, edges: { left, right, rows: kept.length, pageIndex }, pitches, pageIndex, marks };
+  return { items, edges: { left, right, rows: kept.length, pageIndex }, pitches, pageIndex, marks, cell: leaf.cell === true };
 }
 
 /** A column of one or two lines cannot show its own margins, so borrow them from a longer one. */
@@ -140,7 +246,7 @@ export function settleEdges(edges: ColumnEdges, all: readonly ColumnEdges[], bod
   if (edges.rows >= 4) return { ...edges, right };
   const long = all.filter((other) => other.rows >= 8 && other.left <= edges.left + 3 && edges.left - other.left < bodySize * 4 &&
     edges.right <= other.right + bodySize);
-  if (long.length === 0) return { ...edges, right };
+  if (long.length === 0) return { ...edges, right, ...(edges.rows < 2 && right === edges.right ? { unknown: true as const } : {}) };
   const nearest = long.reduce((a, b) => edges.left - b.left < edges.left - a.left ? b : a);
   return { ...edges, left: Math.min(edges.left, nearest.left), right: Math.max(right, nearest.right) };
 }
@@ -152,7 +258,8 @@ function firstWordWidth(row: Row) {
 
 /** Splits one column into headings, paragraphs, list items, captions and regions. */
 export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: number, bodySize: number): Draft[] {
-  const { items, pageIndex, pitches, marks } = column;
+  const { items, pageIndex, pitches, marks, cell } = column;
+  const rows = items.flatMap((item) => 'row' in item ? [item.row] : []);
   const { left, right } = edges;
   const pitchRatio = pitches.length >= 3 ? median(pitches) : documentPitch;
   const drafts: Draft[] = [];
@@ -190,10 +297,10 @@ export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: nu
       resumes = true;
       continue;
     }
-    const { row } = item;
+    const { row, follows } = item;
     // Large type is set tighter than body text.
     const pitch = Math.min(row.size * pitchRatio, bodySize * pitchRatio + Math.max(0, row.size - bodySize) * 1.2);
-    if (isEquation(row, previous, rowAt(index + 1), left, pitch)) {
+    if (!follows && isEquation(row, previous, rowAt(index + 1), left, pitch)) {
       const region: Region = { kind: 'equation', box: row.box, pieces: row.segments.flatMap(({ pieces }) => pieces) };
       const absorb = (part: Row) => {
         region.box = unionAll([region.box, part.box]);
@@ -234,8 +341,8 @@ export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: nu
     const afterList: boolean = open?.type === 'listItem';
     const marked = marks.some((mark) =>
       centerInside(mark, [row.box[0] - row.size * 2.5, row.box[1], row.box[0], row.box[3]]));
-    const isList: boolean = marked || bullet.test(row.text) && !(dash.test(row.text) && /["“”]/.test(row.text)) ||
-      (enumerator.test(row.text) && (!previous || spaced || endedShort || afterList || indent > row.size * 0.8));
+    const isList: boolean = follows === 'mark' || marked || bullet.test(row.text) && !(dash.test(row.text) && /["“”]/.test(row.text)) ||
+      (enumerator.test(row.text) && follows !== 'text' && !isInitial(row, rows) && (!previous || spaced || endedShort || afterList || indent > row.size * 0.8));
     const hanging = afterList && listTextStart !== null && Math.abs(row.box[0] - listTextStart) < row.size * 0.8;
     const isQuotation = block !== null && block.rows >= 3 && block.right < right - row.size * 0.8 && !/^["“‘]/.test(row.text);
     const newIndent = indent > row.size * 0.7 && !hanging && (
@@ -244,24 +351,25 @@ export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: nu
     // Titles are centred or ragged, so their line ends say nothing about paragraphs.
     const continuesTitle = previous !== undefined && !spaced && !restyled &&
       isDisplaySize(row, row.size, bodySize);
-    const isCaption = captionStart.test(row.text) && (!previous || spaced || endedShort || restyled);
+    const isCaption = !follows && captionStart.test(row.text) && (!previous || spaced || endedShort || restyled);
 
     if (!open || spaced || restyled || isList || isCaption || (!continuesTitle && (newIndent || endedShort))) {
       open = {
         kind: 'text', type: isList ? 'listItem' : isCaption ? 'caption' : 'paragraph', pageIndex,
-        rows: [], size: row.size, resumes, indented: indent > row.size * 0.7 && !isList, full: false,
-        isolated: !previous || spaced,
+        rows: [], size: row.size, resumes: resumes && !cell && !follows, indented: indent > row.size * 0.7 && !isList && !follows,
+        full: false, nearlyFull: false, isolated: !follows && (!previous || spaced), cell,
       };
       drafts.push(open);
       resumes = false;
-      const marker = isList && !marked ? row.text.indexOf(' ') + 1 : 0;
+      const marker = isList && !marked && !follows ? row.text.indexOf(' ') + 1 : 0;
       const textSegment = row.segments[1];
       listTextStart = !isList ? null : textSegment && segmentText(row.segments[0]!).length <= marker
         ? textSegment.box[0]
         : row.box[0] + widthOf(row.box) * marker / row.text.length;
     }
     open.rows.push({ row, pageIndex });
-    open.full = row.box[2] >= right - row.size * 2;
+    open.full = !edges.unknown && row.box[2] >= right - row.size * 2;
+    open.nearlyFull = !edges.unknown && row.box[2] >= right - Math.max(row.size * 2, (right - left) * 0.25);
     previous = row;
   }
   return drafts;

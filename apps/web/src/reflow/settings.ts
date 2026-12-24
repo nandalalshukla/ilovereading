@@ -23,18 +23,21 @@ export const defaultSettings: ReaderSettings = {
 };
 
 /** Space around the book where the desk shows. A phone has none to spare. */
-const deskMargin = 16;
+const wideDeskMargin = 16;
 
 export type Geometry = {
   mode: 'paged' | 'scroll';
   pagesPerSpread: 1 | 2;
   pageWidth: number;
   pageHeight: number;
+  deskMargin: number;
   marginInline: number;
   marginTop: number;
   marginBottom: number;
   contentWidth: number;
   contentHeight: number;
+  /** Height of a line of body text. A whole pixel, so lines on facing pages stay level. */
+  line: number;
 };
 
 const minimumColumn = 200;
@@ -47,7 +50,7 @@ export function canShowTwoPages(stageWidth: number, size: number) {
 export function bookGeometry(width: number, height: number, settings: ReaderSettings): Geometry {
   const { layout, size, leading } = settings;
   const mode = layout === 'scroll' ? 'scroll' : 'paged';
-  const margin = width < 640 || height < 360 || mode === 'scroll' ? 0 : deskMargin;
+  const margin = width < 640 || height < 360 || mode === 'scroll' ? 0 : wideDeskMargin;
   const stageWidth = width - margin * 2;
   const stageHeight = height - margin * 2;
   const roomForTwo = canShowTwoPages(stageWidth, size);
@@ -59,7 +62,7 @@ export function bookGeometry(width: number, height: number, settings: ReaderSett
   const marginInline = Math.round(Math.min(64, Math.max(20, pageWidth * 0.1)));
   const marginTop = Math.round(Math.min(56, Math.max(24, stageHeight * 0.06)));
   const marginBottom = Math.round(Math.min(60, Math.max(36, stageHeight * 0.07)));
-  const line = size * leading;
+  const line = Math.round(size * leading);
   // Whole lines keep the bottom margin even on facing pages.
   const contentHeight = Math.max(line, Math.floor((stageHeight - marginTop - marginBottom) / line) * line);
   return {
@@ -67,10 +70,27 @@ export function bookGeometry(width: number, height: number, settings: ReaderSett
     pagesPerSpread,
     pageWidth,
     pageHeight: stageHeight,
+    deskMargin: margin,
     marginInline,
     marginTop,
     marginBottom,
     contentWidth: Math.max(1, pageWidth - marginInline * 2),
     contentHeight,
+    line,
+  };
+}
+
+const families = {
+  serif: '"Iowan Old Style", Charter, "Palatino Linotype", Palatino, Georgia, serif',
+  sans: 'system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+};
+
+/** CSS variables that decide where lines break. Measuring and showing must use the same ones. */
+export function typography({ size, family }: ReaderSettings, { line, contentWidth }: Geometry): Record<`--${string}`, string> {
+  return {
+    '--reflow-size': `${size}px`,
+    '--reflow-line': `${line}px`,
+    '--reflow-width': `${contentWidth}px`,
+    '--reflow-family': families[family],
   };
 }

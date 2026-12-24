@@ -1,0 +1,70 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [1 /fi /fl] >> >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [1 /fi /fl] >> >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [1 /fi /fl] >> >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 540] /Annots [10 0 R] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 250 >>
+stream
+BT /F1 12 Tf 0 Tw 1 0 0 1 54 460 Tm (The tenant rents the upper \002oor of the mill from the) Tj ET
+BT /F1 12 Tf 0 Tw 1 0 0 1 54 443 Tm (\001rst day of June. The rent is written in the \001eld) Tj ET
+BT /F1 12 Tf 0 Tw 1 0 0 1 54 426 Tm (below.) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 540] /Annots [12 0 R] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 166 >>
+stream
+BT /F1 12 Tf 0 Tw 1 0 0 1 54 460 Tm (The plan of the mill is kept at the town hall, where) Tj ET
+BT /F1 12 Tf 0 Tw 1 0 0 1 54 443 Tm (anyone may ask to see it.) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (rent) /V (420 a month) /F 4 /DA (/F1 12 Tf 0 g) /Rect [54 380 194 400] /AP << /N 11 0 R >> >>
+endobj
+11 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 140 20] /Resources << /Font << /F1 3 0 R >> >> /Length 59 >>
+stream
+/Tx BMC q BT /F1 12 Tf 0 g 4 6 Td (420 a month) Tj ET Q EMC
+endstream
+endobj
+12 0 obj
+<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [54 440 306 470] /A << /S /URI /URI (https://example.com/mill) >> >>
+endobj
+xref
+0 13
+0000000000 65535 f
+0000000015 00000 n
+0000000064 00000 n
+0000000127 00000 n
+0000000287 00000 n
+0000000446 00000 n
+0000000607 00000 n
+0000000770 00000 n
+0000001071 00000 n
+0000001234 00000 n
+0000001451 00000 n
+0000001606 00000 n
+0000001804 00000 n
+trailer
+<< /Size 13 /Root 1 0 R >>
+startxref
+1942
+%%EOF

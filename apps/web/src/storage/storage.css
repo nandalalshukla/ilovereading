@@ -2,11 +2,6 @@
   overflow-wrap: anywhere;
 }
 
-.storage h2:focus,
-.storage h3:focus {
-  outline: none;
-}
-
 .storage h3 {
   margin: 0;
 }
@@ -47,7 +42,6 @@
   flex: 1 1 14rem;
   min-inline-size: 0;
   max-inline-size: 28rem;
-  accent-color: var(--accent);
 }
 
 .storage-notice {
@@ -101,10 +95,4 @@
 
 .storage-dialog::backdrop {
   background: rgb(0 0 0 / .45);
-}
-
-.storage-danger {
-  border: 1px solid var(--danger);
-  background: var(--danger);
-  color: var(--accent-text);
 }

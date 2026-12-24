@@ -28,7 +28,7 @@ async function render(
     offsetX: -xMin * natural.width * scale,
     offsetY: -yMin * natural.height * scale,
   });
-  const task: RenderTask = page.render({ canvas, viewport, annotationMode: AnnotationMode.DISABLE });
+  const task: RenderTask = page.render({ canvas, viewport, annotationMode: AnnotationMode.ENABLE });
   const cancel = () => task.cancel();
   signal.addEventListener('abort', cancel, { once: true });
   try {

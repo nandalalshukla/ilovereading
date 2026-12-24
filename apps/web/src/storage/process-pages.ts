@@ -1,10 +1,11 @@
-import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { extractText } from '../pdf-source';
 import { StorageError, toStorageError } from './errors';
 import { checkpointPage, getBook, setPageCount } from './journal';
 import type { PageResult } from './journal';
 import { ifFree, processingLock } from './locks';
-import { openStoredPdf } from './open-stored-pdf';
+import { openStoredPdf, recordProblem } from './open-stored-pdf';
+import type { StoredPdf } from './open-stored-pdf';
 
 type Options = { signal: AbortSignal; onProgress: (done: number, total: number) => void };
 
@@ -22,18 +23,23 @@ async function readPage(document: PDFDocumentProxy, pageIndex: number, signal: A
 }
 
 async function processPages(bookId: string, { signal, onProgress }: Options) {
-  let task: PDFDocumentLoadingTask | undefined;
+  let pdf: StoredPdf | undefined;
   let readError: StorageError | undefined;
   let bytesRead = 0;
+  // PDF.js can be too busy to notice a cancelled request, so nothing waits for it after a pause.
+  const paused = new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(new StorageError('cancelled')), { once: true });
+  });
+  paused.catch(() => undefined);
 
   async function open() {
-    await task?.destroy();
+    pdf?.close();
     bytesRead = 0;
-    task = await openStoredPdf(bookId, {
+    pdf = await openStoredPdf(bookId, {
       onReadError: (error) => { readError = error; },
       onBytesRead: (bytes) => { bytesRead += bytes; },
     });
-    return task.promise;
+    return Promise.race([pdf.promise, paused]);
   }
 
   try {
@@ -46,17 +52,21 @@ async function processPages(bookId: string, { signal, onProgress }: Options) {
     for (let pageIndex = book.processedPages; pageIndex < total; pageIndex += 1) {
       if (signal.aborted) return;
       if (bytesRead > reopenAfterBytes) document = await open();
-      const page = await readPage(document, pageIndex, signal).catch((): PageResult => ({ status: 'failed' }));
+      const page = await Promise.race([readPage(document, pageIndex, signal), paused])
+        .catch((): PageResult => ({ status: 'failed' }));
       // An unreadable store is not an unreadable page, and a cancelled page is not a result.
       if (readError) throw readError;
       if (signal.aborted) return;
       await checkpointPage(bookId, pageIndex, page);
       onProgress(pageIndex + 1, total);
     }
-  } catch (error) {
-    throw readError ?? toStorageError(error, 'unreadable-pdf');
+  } catch (cause) {
+    if (signal.aborted) return;
+    const error = readError ?? toStorageError(cause, 'unreadable-pdf');
+    if (pdf) await recordProblem(bookId, pdf.fileId, error);
+    throw error;
   } finally {
-    await task?.destroy().catch(() => undefined);
+    pdf?.close();
   }
 }
 

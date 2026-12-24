@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react';
+import { ActionButton } from './action-button';
 
-type Status = 'idle' | 'preparing' | 'ready' | 'error';
-type Progress = { savedBytes: number; totalBytes: number };
+type Progress = { doneBytes: number; totalBytes: number };
+type Report = {
+  state: 'ready' | 'incomplete' | 'empty' | 'failed';
+  /** Damaged files that were downloaded again. */
+  replaced: number;
+};
+type Status = Report['state'] | 'checking' | 'preparing';
 const workerPath = '/reader-lab-sw.js';
 /** Longest silence before setup counts as stalled. The largest single file is about 4 MB. */
 const stallMs = 60_000;
@@ -32,33 +38,30 @@ function waitForControl(signal: AbortSignal) {
   });
 }
 
-function requestCacheStatus(
-  worker: ServiceWorker,
-  operation: 'check' | 'prepare',
-  onProgress?: (progress: Progress) => void,
-) {
-  return new Promise<boolean>((resolve) => {
+function askWorker(worker: ServiceWorker, operation: 'check' | 'prepare', onProgress?: (progress: Progress) => void) {
+  return new Promise<Report>((resolve) => {
     const channel = new MessageChannel();
-    const finish = (ready: boolean) => {
+    const finish = (report: Report) => {
       window.clearTimeout(timeout);
       channel.port1.close();
-      resolve(ready);
+      resolve(report);
     };
-    let timeout = window.setTimeout(() => finish(false), stallMs);
-    channel.port1.onmessage = ({ data }: MessageEvent<boolean | Progress>) => {
-      if (typeof data === 'boolean') {
+    const fail = () => finish({ state: 'failed', replaced: 0 });
+    let timeout = window.setTimeout(fail, stallMs);
+    channel.port1.onmessage = ({ data }: MessageEvent<Report | Progress>) => {
+      if ('state' in data) {
         finish(data);
         return;
       }
       window.clearTimeout(timeout);
-      timeout = window.setTimeout(() => finish(false), stallMs);
+      timeout = window.setTimeout(fail, stallMs);
       onProgress?.(data);
     };
     try {
       worker.postMessage(`offline-lab:${operation}`, [channel.port2]);
     } catch {
       channel.port2.close();
-      finish(false);
+      fail();
     }
   });
 }
@@ -67,18 +70,38 @@ function megabytes(bytes: number) {
   return (bytes / 1_000_000).toFixed(1);
 }
 
+const buttonLabels: Partial<Record<Status, string>> = {
+  empty: 'Save for offline use',
+  preparing: 'Saving…',
+  ready: 'Check and repair',
+  incomplete: 'Repair saved files',
+  failed: 'Try again',
+};
+
+function statusText(status: Status, replaced: number) {
+  switch (status) {
+    case 'checking': return 'Checking the files saved for offline use…';
+    case 'preparing': return 'Saving files for offline use…';
+    case 'ready': return replaced > 0
+      ? `Ready to use offline. ${replaced === 1 ? 'One damaged file was' : `${replaced} damaged files were`} replaced.`
+      : 'Ready to use offline.';
+    default: return '';
+  }
+}
+
 export function OfflineSetup() {
-  const [status, setStatus] = useState<Status>('idle');
-  const [progress, setProgress] = useState<Progress>();
   const supported = import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator;
+  const [status, setStatus] = useState<Status>(() => supported && labController() ? 'checking' : 'empty');
+  const [replaced, setReplaced] = useState(0);
+  const [progress, setProgress] = useState<Progress>();
 
   useEffect(() => {
     if (!supported) return;
     const worker = labController();
     if (!worker) return;
     let active = true;
-    void requestCacheStatus(worker, 'check').then((ready) => {
-      if (active && ready) setStatus((current) => current === 'idle' ? 'ready' : current);
+    void askWorker(worker, 'check').then(({ state }) => {
+      if (active) setStatus(state === 'failed' ? 'incomplete' : state);
     });
     return () => { active = false; };
   }, [supported]);
@@ -89,38 +112,42 @@ export function OfflineSetup() {
     try {
       await navigator.serviceWorker.register(workerPath, { updateViaCache: 'none' });
       const controller = await waitForControl(AbortSignal.timeout(20_000));
-      setStatus(await requestCacheStatus(controller, 'prepare', setProgress) ? 'ready' : 'error');
+      const report = await askWorker(controller, 'prepare', setProgress);
+      setReplaced(report.replaced);
+      setStatus(report.state === 'ready' ? 'ready' : 'failed');
     } catch {
-      setStatus('error');
+      setStatus('failed');
     }
   }
 
+  const buttonLabel = buttonLabels[status];
   return (
     <section aria-labelledby="offline-setup">
-      <h2 id="offline-setup">Offline lab</h2>
+      <h2 id="offline-setup">Offline use</h2>
       {supported ? (
         <>
-          <p>Save the lab, samples, English OCR and dictionary in this browser so they work without a connection.</p>
-          {(status === 'idle' || status === 'preparing' || status === 'error') && (
-            <button type="button" disabled={status === 'preparing'} onClick={() => void prepare()}>
-              Prepare offline lab
-            </button>
+          <p>Save the app, the samples, English text recognition and the dictionary in this browser, so they work without a connection.</p>
+          {status === 'incomplete' && (
+            <p role="alert">Some files saved for offline use are missing or damaged. Connect to the internet and repair them.</p>
           )}
-          {status === 'preparing' && (
-            <>
-              <p role="status">Saving lab assets…</p>
-              {progress && (
-                <p className="controls">
-                  <progress aria-label="Offline download" max={progress.totalBytes} value={progress.savedBytes} />
-                  <span>{megabytes(progress.savedBytes)} of {megabytes(progress.totalBytes)} MB</span>
-                </p>
-              )}
-            </>
+          {status === 'failed' && (
+            <p role="alert">Not all files could be saved. The ones already saved are kept. Check your connection and try again.</p>
           )}
-          {status === 'ready' && <p role="status">Offline lab assets are available.</p>}
-          {status === 'error' && <p role="alert">Offline setup could not finish. Files already saved are kept. Check your connection and try again.</p>}
+          <div className="controls">
+            {/* One button for every step, so it keeps its focus. */}
+            {buttonLabel && (
+              <ActionButton disabled={status === 'preparing'} onClick={() => void prepare()}>{buttonLabel}</ActionButton>
+            )}
+            {status === 'preparing' && progress && (
+              <>
+                <progress aria-label="Offline download" max={progress.totalBytes} value={progress.doneBytes} />
+                <span>{megabytes(progress.doneBytes)} of {megabytes(progress.totalBytes)} MB</span>
+              </>
+            )}
+          </div>
+          <p role="status">{statusText(status, replaced)}</p>
         </>
-      ) : <p>Offline setup requires a production build on HTTPS or loopback.</p>}
+      ) : <p>This copy of the app cannot be saved for offline use. That needs the published version at a secure (HTTPS) address.</p>}
     </section>
   );
 }

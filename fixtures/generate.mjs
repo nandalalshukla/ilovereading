@@ -5,6 +5,9 @@ import { deflateSync, gunzipSync } from 'node:zlib';
 import {
   buildCorrupt, buildNovel, buildPassword, buildRotatedCrop, buildTwoColumn, earlierExpectations,
 } from './documents.mjs';
+import {
+  buildAnnotations, buildDamaged, buildMarks, buildPhotoText, buildRows, buildScanDrawing, buildTitles,
+} from './edge-cases.mjs';
 
 const outputDirectory = new URL('../apps/web/public/fixtures/', import.meta.url);
 
@@ -146,6 +149,13 @@ const documents = {
   'rotated-crop.pdf': buildRotatedCrop(),
   'password.pdf': buildPassword(),
   'corrupt.pdf': buildCorrupt(),
+  'annotations.pdf': buildAnnotations(),
+  'damaged.pdf': buildDamaged(),
+  'photo-text.pdf': buildPhotoText(),
+  'rows.pdf': buildRows(),
+  'marks.pdf': buildMarks(),
+  'titles.pdf': buildTitles(),
+  'scan-drawing.pdf': buildScanDrawing(scanPixels),
 };
 const expectedDirectory = new URL('./expected/', import.meta.url);
 mkdirSync(expectedDirectory, { recursive: true });

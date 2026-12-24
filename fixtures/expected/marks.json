@@ -1,0 +1,140 @@
+{
+  "fixture": "marks.pdf",
+  "pages": 1,
+  "excluded": [],
+  "warnings": {},
+  "blocks": [
+    {
+      "type": "heading",
+      "pageIndex": 0,
+      "text": "Marks That Matter"
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "These rules were written for the keepers of the northern lights. They were last changed in the spring, and the old wording is crossed out so that nobody has to guess what was meant."
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "The lamp holds 104 grains of salt in H2O.",
+      "styles": [
+        {
+          "kind": "superscript",
+          "text": "4"
+        },
+        {
+          "kind": "subscript",
+          "text": "2"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "The keeper may must lock the gate.",
+      "styles": [
+        {
+          "kind": "strike",
+          "text": "may"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "Add"
+    },
+    {
+      "type": "region",
+      "kind": "equation",
+      "pageIndex": 0,
+      "bbox": [
+        0.2213,
+        0.4111,
+        0.2435,
+        0.4389
+      ],
+      "contains": [
+        "3",
+        "4"
+      ]
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "cup of oil."
+    },
+    {
+      "type": "region",
+      "kind": "figure",
+      "pageIndex": 0,
+      "bbox": [
+        0.15,
+        0.4667,
+        0.175,
+        0.4833
+      ],
+      "contains": []
+    },
+    {
+      "type": "listItem",
+      "pageIndex": 0,
+      "text": "The gas is off"
+    },
+    {
+      "type": "region",
+      "kind": "figure",
+      "pageIndex": 0,
+      "bbox": [
+        0.15,
+        0.5037,
+        0.175,
+        0.5204
+      ],
+      "contains": []
+    },
+    {
+      "type": "listItem",
+      "pageIndex": 0,
+      "text": "The doors are locked"
+    },
+    {
+      "type": "region",
+      "kind": "figure",
+      "pageIndex": 0,
+      "bbox": [
+        0.15,
+        0.5407,
+        0.175,
+        0.5574
+      ],
+      "contains": []
+    },
+    {
+      "type": "listItem",
+      "pageIndex": 0,
+      "text": "The lamp is lit"
+    },
+    {
+      "type": "listItem",
+      "pageIndex": 0,
+      "text": "A coil of rope"
+    },
+    {
+      "type": "listItem",
+      "pageIndex": 0,
+      "text": "A tin of paraffin"
+    },
+    {
+      "type": "listItem",
+      "pageIndex": 0,
+      "text": "A spare wick"
+    }
+  ],
+  "omitted": [
+    "bullet",
+    "bullet",
+    "bullet"
+  ]
+}

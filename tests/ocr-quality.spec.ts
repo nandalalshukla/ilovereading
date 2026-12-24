@@ -156,3 +156,37 @@ test('keeps asking for OCR when a scan yields no words', async ({ page }) => {
   expect(result.runs).toEqual([]);
   expect(result.warnings).toEqual(['ocr-required', 'low-confidence-ocr']);
 });
+
+test('shows the drawings of a scan but not its blank margins', async ({ page }) => {
+  await openInHarness(page, await fixture('../apps/web/public/fixtures/scan-drawing.pdf'));
+  const { blocks, coverage } = await page.evaluate(() => window.ocrHarness.readDocument());
+  // Page 1 was read by OCR, page 2 has an invisible text layer. Both show the same drawings.
+  for (const pageIndex of [0, 1]) {
+    const boxes = blocks.flatMap((block) =>
+      block.type === 'region' && block.sources[0]?.pageIndex === pageIndex ? [block.sources[0].bbox] : []);
+    const drawn: NormBox[] = [[0.15, 0.08, 0.65, 0.28], [0.35, 0.7333, 0.85, 0.9333]];
+    expect(boxes).toHaveLength(2);
+    for (const [index, box] of drawn.entries()) {
+      for (const [side, value] of box.entries()) expect(Math.abs((boxes[index]?.[side] ?? 9) - value)).toBeLessThan(0.02);
+    }
+    expect(coverage[pageIndex]?.warnings).toEqual([]);
+  }
+  const text = blocks.flatMap((block) => block.type === 'region' ? [] : [block.text]).join(' ');
+  expect(text).toBe(Array(2).fill('THE RIVER IS CALM THE BRIDGE IS CLEAR').join(' '));
+
+  await openInHarness(page, await fixture('../apps/web/public/fixtures/clean-scan.pdf'));
+  const scan = await page.evaluate(() => window.ocrHarness.readDocument());
+  expect(scan.blocks.map(({ type }) => type)).toEqual(['paragraph']);
+});
+
+test('reads a form entry once and leaves the digital text as it was', async ({ page }) => {
+  await openInHarness(page, await fixture('../apps/web/public/fixtures/annotations.pdf'));
+  const digital: TextRun[] = [{
+    text: 'The tenant rents the upper floor of the mill from', origin: 'digital', fontSize: 12 / 540,
+    bbox: [0.15, 0.13, 0.82, 0.152],
+  }];
+  const { page: result } = await page.evaluate((runs) => window.ocrHarness.read(1, { force: true }, runs), digital);
+  const words = joined(result.runs);
+  expect(words.match(/420 a month/g)).toHaveLength(1);
+  expect(words.match(/upper floor/g)).toHaveLength(1);
+});

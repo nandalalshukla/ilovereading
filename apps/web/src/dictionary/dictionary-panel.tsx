@@ -126,6 +126,12 @@ function Result({ result, onRetry }: { result: LookupResult; onRetry: () => void
           The dictionary is working, but this word is not in it. Check the spelling or try a simpler form.
         </Problem>
       );
+    case 'no-word':
+      return (
+        <Problem title="There is no word to look up">
+          Type a word with letters, such as “river”.
+        </Problem>
+      );
     case 'pack-missing':
       return (
         <Problem title="The dictionary is not available here" onRetry={onRetry}>
@@ -137,7 +143,7 @@ function Result({ result, onRetry }: { result: LookupResult; onRetry: () => void
     case 'pack-damaged':
       return (
         <Problem title="The dictionary files are damaged" onRetry={onRetry}>
-          A file did not pass its integrity check, so nothing from it is shown. A fresh download of the app replaces it.
+          A file did not pass its integrity check, so nothing from it is shown. Connect to the internet and try again to download a new copy.
         </Problem>
       );
   }
@@ -150,6 +156,7 @@ function announce(result: LookupResult) {
       return `${countOf(senses.length, 'sense', 'senses')} under ${result.entries.map(({ headword }) => headword).join(', ')}.`;
     }
     case 'no-entry': return `No entry for ${result.word}.`;
+    case 'no-word': return 'There is no word to look up.';
     case 'pack-missing': return 'The dictionary is not available here.';
     case 'pack-damaged': return 'The dictionary files are damaged.';
   }
@@ -162,12 +169,14 @@ export default function DictionaryPanel() {
   const [failed, setFailed] = useState(false);
   const [source, setSource] = useState<PackCredits | null>(null);
   const latest = useRef(0);
+  const lastInput = useRef('');
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => { void credits().then(setSource); }, []);
 
   async function find(word: string) {
     const id = latest.current += 1;
+    lastInput.current = word;
     setMessage('Looking up…');
     setFailed(false);
     try {
@@ -184,10 +193,10 @@ export default function DictionaryPanel() {
     }
   }
 
-  function retry(word: string) {
+  function retry() {
     // The button that had focus leaves the page with the old result.
     input.current?.focus();
-    void find(word);
+    void find(lastInput.current);
   }
 
   function submit(event: FormEvent) {
@@ -196,8 +205,8 @@ export default function DictionaryPanel() {
   }
 
   return (
-    <div className="dictionary">
-      <h2>Dictionary</h2>
+    <section className="dictionary" aria-labelledby="dictionary-title">
+      <h2 id="dictionary-title">Dictionary</h2>
       <form role="search" aria-label="Dictionary" onSubmit={submit}>
         <label htmlFor="dictionary-word">Word</label>
         <div className="dictionary-field">
@@ -216,7 +225,7 @@ export default function DictionaryPanel() {
             maxLength={200}
             required
           />
-          <button type="submit">Look up</button>
+          <button type="submit" className="primary">Look up</button>
         </div>
       </form>
       <p role="status" className="dictionary-hidden">{message}</p>
@@ -225,7 +234,7 @@ export default function DictionaryPanel() {
           This browser could not check the dictionary files. Open the app over HTTPS in an up-to-date browser.
         </p>
       )}
-      {view && <Result key={view.id} result={view.result} onRetry={() => retry(view.result.word)} />}
+      {view && <Result key={view.id} result={view.result} onRetry={retry} />}
       {!view && !failed && (
         <p className="dictionary-hint">
           Any form of a word works: try <i>ran</i>, <i>children</i> or <i>better</i>. Words are looked up on this device.
@@ -239,6 +248,6 @@ export default function DictionaryPanel() {
           </p>
         </footer>
       )}
-    </div>
+    </section>
   );
 }

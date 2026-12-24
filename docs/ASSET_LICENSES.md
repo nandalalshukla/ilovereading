@@ -9,20 +9,41 @@ Checked on 2026-12-24 against the packages in `node_modules`, the production bui
 | Open English WordNet 2026+ (dictionary) | `2026-edition` | CC BY 4.0, plus the WordNet License for the Princeton data | [Project](https://github.com/globalwordnet/english-wordnet), [LICENSE.md](https://github.com/globalwordnet/english-wordnet/blob/2026-edition/LICENSE.md), [WNDB_License.txt](https://github.com/globalwordnet/english-wordnet/blob/2026-edition/WNDB_License.txt) | `dictionary/en/`, with both licence texts in `LICENSE.txt` |
 | pdfjs-dist | 6.5.438 | Apache-2.0 | [mozilla/pdf.js](https://github.com/mozilla/pdf.js) | Library and worker |
 | tesseract.js | 7.0.0 | Apache-2.0 | [naptha/tesseract.js](https://github.com/naptha/tesseract.js) | Worker, notices in `licenses/ocr/` |
-| tesseract.js-core | 7.0.0 | Apache-2.0 | [naptha/tesseract.js-core](https://github.com/naptha/tesseract.js-core) | Scalar LSTM core |
+| tesseract.js-core | 7.0.0 | Apache-2.0 | [naptha/tesseract.js-core](https://github.com/naptha/tesseract.js-core) | Scalar and SIMD LSTM cores, notices in `licenses/ocr/` |
 | @tesseract.js-data/eng, `4.0.0_best_int` | 1.0.0 | Package metadata says MIT, no licence file in the package. The upstream model is Apache-2.0 | [naptha/tessdata](https://github.com/naptha/tessdata), [tessdata_best LICENSE](https://github.com/tesseract-ocr/tessdata_best/blob/main/LICENSE) | English model |
 | react, react-dom | 19.3.1 | MIT | [react/react](https://github.com/react/react) | Main bundle |
 | scheduler (through react-dom) | 0.28.0 | MIT | [react/react](https://github.com/react/react) | Main bundle |
 | hash-wasm | 4.13.0 | MIT | [Daninet/hash-wasm](https://github.com/Daninet/hash-wasm) | Storage import worker |
-| page-flip (StPageFlip) | 2.0.7 | MIT | [Nodlik/StPageFlip](https://github.com/Nodlik/StPageFlip) | Installed. Its code was not in the build that was checked |
 | DejaVu Sans, as a picture in the scan fixtures | 2.37 | Bitstream Vera licence, DejaVu changes public domain | [dejavu-fonts](https://dejavu-fonts.github.io/), [text](../fixtures/DEJAVU-LICENSE.txt) | Rendered text inside sample PDFs. No font file |
+
+The build writes the licence texts of react, react-dom, scheduler, hash-wasm and pdfjs-dist to `licenses/THIRD-PARTY.txt`. Every view links to it as "Open-source licences" and to the OCR notice as "Text recognition licences". Both are saved for offline use. The list of packages in `apps/web/build/offline-bundle.ts` is kept by hand, so add a package there when the app starts to bundle it.
+
+`page-flip` 2.0.7 (MIT) was tried for the page turn, rejected and removed, see [ADR 0007](adr/0007-pagination-and-page-turn.md). It is not a dependency and not in the build.
+
+### Libraries inside the OCR cores
+
+`tesseract.js-core` is one WebAssembly program built from several projects. The versions are the submodule commits of its [`v7.0.0` tag](https://github.com/naptha/tesseract.js-core/tree/v7.0.0). The notice is `apps/web/public/licenses/ocr/NOTICE.txt`, with the licence texts in `CORE-LIBRARIES.txt` beside it.
+
+| Library | Licence | In the two LSTM cores we ship |
+| --- | --- | --- |
+| Tesseract, a [modified fork](https://github.com/Balearica/tesseract) | Apache-2.0 | Yes |
+| Leptonica | BSD 2-Clause style | Yes, its messages or data are in both files |
+| libjpeg 9a | Independent JPEG Group licence | Yes, same evidence |
+| giflib | MIT | Yes, same evidence |
+| libpng | PNG Reference Library License 2 | Yes, same evidence |
+| libtiff | libtiff licence | Yes, same evidence |
+| libwebp | BSD 3-Clause, with a patent grant | Yes, same evidence |
+| zlib | zlib licence | Yes, same evidence |
+| Emscripten runtime, musl, LLVM libc++, libc++abi and compiler-rt | MIT or NCSA, MIT, Apache-2.0 with LLVM exceptions | Part of every Emscripten build. Version 4.0.15 comes from the build script and is **unverified** in the binary |
+| OpenLibm | MIT, ISC, BSD 2-Clause and FDLIBM terms | **Unverified.** The build compiles it, but no link step names it and no trace was found. The notice is kept in case |
+
+The published files were not rebuilt from source, so nobody has shown that they match these commits.
 
 ### Gaps to close before a public release
 
-1. **MIT notices are missing from the build.** MIT requires the copyright and permission notice in "all copies or substantial portions". The bundle contains React, scheduler and hash-wasm without those texts. Generate one third-party notice file at build time and link it from the help page.
-2. **The OCR core notice is incomplete.** The [core repository](https://github.com/naptha/tesseract.js-core/blob/master/.gitmodules) builds in Leptonica, libjpeg, giflib, libpng, libtiff, libwebp, zlib and openlibm. `licenses/ocr/NOTICE.txt` names none of them. Confirm which are in the 7.0.0 LSTM core and add their notices.
-3. **PDF.js optional files are not shipped yet.** Adding them brings new licences, all present in the package: `cmaps` (Adobe, BSD style), `iccs` (CC0), `wasm` (OpenJPEG BSD-2-Clause, PDFium JBIG2 BSD style, qcms and QuickJS MIT style, Mozilla wrappers) and `standard_fonts` (Foxit under the PDFium BSD style licence, Liberation Sans under **GPL v2 with a font exception**). The owner should decide on Liberation before those four files ship. The Foxit files are separate.
-4. **The English model has two licence statements.** Treat it as Apache-2.0, as the notice already does, and ask upstream to add a licence file.
+1. **Two parts of the OCR core are unverified.** See the table above. A rebuild from source would settle them.
+2. **PDF.js optional files are not shipped yet.** Adding them brings new licences, all present in the package: `cmaps` (Adobe, BSD style), `iccs` (CC0), `wasm` (OpenJPEG BSD-2-Clause, PDFium JBIG2 BSD style, qcms and QuickJS MIT style, Mozilla wrappers) and `standard_fonts` (Foxit under the PDFium BSD style licence, Liberation Sans under **GPL v2 with a font exception**). The owner should decide on Liberation before those four files ship. The Foxit files are separate.
+3. **The English model has two licence statements.** Treat it as Apache-2.0, as the notice already does, and ask upstream to add a licence file.
 
 ## Dictionary: which dataset and why
 

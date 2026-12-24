@@ -5,11 +5,11 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { extractSourcePage } from './extract-page.ts';
 import { loadReflowDocument } from './load-document.ts';
 import { isTextBlock } from './model.ts';
-import type { Block, NormBox, ReflowDocument, SourcePage } from './model.ts';
+import type { Block, InlineStyle, NormBox, ReflowDocument, SourcePage } from './model.ts';
 import { reconstruct } from './reconstruct.ts';
 import { buildVocabulary, joinsWithoutHyphen } from './text.ts';
 
-type ExpectedText = { type: 'heading' | 'paragraph' | 'listItem' | 'caption'; level?: number; pageIndex: number; text: string };
+type ExpectedText = { type: 'heading' | 'paragraph' | 'listItem' | 'caption'; level?: number; pageIndex: number; text: string; styles?: { kind: InlineStyle['kind']; text: string }[] };
 type ExpectedRegion = { type: 'region'; kind: string; pageIndex: number; bbox: NormBox; contains: string[] };
 type Expected = {
   fixture: string;
@@ -18,6 +18,8 @@ type Expected = {
   blocks: (ExpectedText | ExpectedRegion)[];
   excluded: { pageIndex: number; reason: string; text: string }[];
   warnings: Record<string, string[]>;
+  /** Reasons for drawing that is left out on purpose. Rules between lines are not listed. */
+  omitted?: string[];
   absent?: string[];
   /** Authored paragraphs with "~" at every permitted hyphenation point. */
   marked?: string[];
@@ -95,13 +97,13 @@ function measure(expected: Expected, document: ReflowDocument) {
     return found ? [found.type === block.type] : [];
   });
   const regions = expected.blocks.filter((block) => block.type === 'region').map((wantedRegion) => {
-    const found = document.blocks.find((block) => block.type === 'region' && block.kind === wantedRegion.kind &&
-      block.sources[0]!.pageIndex === wantedRegion.pageIndex);
-    if (found?.type !== 'region') return 0;
-    const tokens = found.extractedText.split(/\s+/);
-    const hasText = wantedRegion.contains.every((part) =>
-      found.extractedText.includes(part) && (part.length > 1 || tokens.some((token) => token.includes(part))));
-    return hasText ? intersectionOver(wantedRegion.bbox, found.sources[0]!.bbox) : 0;
+    return Math.max(0, ...document.blocks.map((block) => {
+      if (block.type !== 'region' || block.kind !== wantedRegion.kind || block.sources[0]!.pageIndex !== wantedRegion.pageIndex) return 0;
+      const tokens = block.extractedText.split(/\s+/);
+      const hasText = wantedRegion.contains.every((part) =>
+        block.extractedText.includes(part) && (part.length > 1 || tokens.some((token) => token.includes(part))));
+      return hasText ? intersectionOver(wantedRegion.bbox, block.sources[0]!.bbox) : 0;
+    }));
   });
   return {
     characterErrorRate: wantedText ? editDistance(wantedText, actualText) / wantedText.length : 0,
@@ -146,7 +148,17 @@ describe.each(expectations.filter(({ error }) => !error))('$fixture', (expected)
     expect(coverage.flatMap(({ pageIndex, excluded }) =>
       excluded.map(({ reason, text }) => `${pageIndex} ${reason} ${text}`)).sort())
       .toEqual(expected.excluded.map(({ pageIndex, reason, text }) => `${pageIndex} ${reason} ${text}`).sort());
+    expect(coverage.flatMap(({ omittedGraphics = [] }) => omittedGraphics.flatMap(({ reason }) => reason === 'decoration' ? [] : [reason])))
+      .toEqual(expected.omitted ?? []);
     for (const text of expected.absent ?? []) expect(JSON.stringify(blocks)).not.toContain(text);
+  });
+
+  test('keeps raised, lowered and crossed-out text, and invents none', async () => {
+    const styled = (await loaded).blocks.flatMap((block) => isTextBlock(block) && block.styles
+      ? [{ text: block.text, styles: block.styles.map(({ kind, start, end }) => ({ kind, text: block.text.slice(start, end) })) }]
+      : []);
+    expect(styled).toEqual(expected.blocks.flatMap((block) =>
+      block.type !== 'region' && block.styles ? [{ text: block.text, styles: block.styles }] : []));
   });
 
   test('covers each text with ordered spans and unique, repeatable IDs', async () => {
@@ -227,7 +239,7 @@ describe('loading', () => {
     } as unknown as PDFDocumentProxy;
     const document = await loadReflowDocument(damaged, signal);
     expect(document.blocks.map(({ type }) => type)).toEqual(['region', 'paragraph']);
-    expect(document.coverage[0]!.warnings).toEqual(['text-unreadable', 'graphics-unreadable']);
+    expect(document.coverage[0]!.warnings).toEqual(['text-unreadable', 'graphics-unreadable', 'page-damaged']);
     await task.destroy();
   });
 });

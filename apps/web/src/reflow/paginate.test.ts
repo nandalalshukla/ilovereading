@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createChunker, createPaginator, keepsWithNext, pageAt, splitByHighlights } from './paginate';
+import {
+  chapterStarts, createChunker, createPaginator, joinsNext, keepsWithNext, markerLength, pageAt, splitByHighlights, splitByStyles,
+} from './paginate';
 import type { MeasuredBlock } from './paginate';
 import { sampleDocument } from './test-support';
 
@@ -8,7 +10,8 @@ const lineLength = 100;
 
 function textBlock(blockIndex: number, lines: number, extra: Partial<MeasuredBlock> = {}): MeasuredBlock {
   return {
-    blockIndex, gap: 0, height: lines * lineHeight, length: lines * lineLength, keepWithNext: false,
+    blockIndex, gap: 0, height: lines * lineHeight, length: lines * lineLength,
+    keepWithNext: false, joinsNext: false, startsPage: false,
     lines: () => Array.from({ length: lines }, (_, index) => (index + 1) * lineHeight),
     offsetAtLine: (line) => line * lineLength,
     ...extra,
@@ -16,7 +19,7 @@ function textBlock(blockIndex: number, lines: number, extra: Partial<MeasuredBlo
 }
 
 function paginate(pageHeight: number, blocks: MeasuredBlock[]) {
-  const paginator = createPaginator(pageHeight);
+  const paginator = createPaginator(pageHeight, lineHeight);
   blocks.forEach((block) => paginator.add(block));
   return paginator.finish();
 }
@@ -84,6 +87,34 @@ describe('pagination', () => {
     }
   });
 
+  it('puts text after a heading or picture back on whole lines', () => {
+    const heading = { ...textBlock(1, 1, { gap: 10, keepWithNext: true }), height: 14 };
+    const [first] = paginate(100, [textBlock(0, 2), heading, textBlock(2, 2)]);
+    const [, placed] = first!.fragments;
+    expect(placed!.above).toBeCloseTo(3.6);
+    expect(placed!.above + placed!.below).toBeCloseTo(6);
+    expect(first!.height).toBeCloseTo(70);
+    // At the top of a page nothing pushes the heading down.
+    const [top] = paginate(100, [heading, textBlock(2, 2)]);
+    expect(top!.fragments[0]).toMatchObject({ above: 0, below: 6 });
+  });
+
+  it('spaces a picture and its caption as one unit', () => {
+    const picture = textBlock(1, 0, { height: 23, gap: 10, length: 0, lines: null, keepWithNext: true, joinsNext: true });
+    const caption = { ...textBlock(2, 1, { gap: 4 }), height: 12 };
+    const [page] = paginate(100, [textBlock(0, 1), picture, caption, textBlock(3, 1)]);
+    expect(page!.fragments[1]).toMatchObject({ below: 0 });
+    expect(page!.fragments[1]!.above).toBeCloseTo(0.6);
+    expect(page!.height).toBeCloseTo(70);
+  });
+
+  it('starts a chapter on a new page together with its second heading', () => {
+    const chapter = textBlock(1, 1, { startsPage: true, keepWithNext: true, joinsNext: true, gap: 10 });
+    const name = textBlock(2, 1, { keepWithNext: true });
+    expect(shape(paginate(100, [textBlock(0, 1), chapter, name, textBlock(3, 1)])))
+      .toEqual([[[0, 0, 1]], [[1, 0, 1], [2, 0, 1], [3, 0, 1]]]);
+  });
+
   it('finds the page for a text position', () => {
     const pages = paginate(50, [textBlock(0, 12), textBlock(1, 4)]);
     expect(pageAt(pages, 0, 0)).toBe(0);
@@ -107,6 +138,33 @@ it('keeps headings and captions with their neighbours', () => {
     { id: 'last', type: 'heading', text: 'End' },
   ]);
   expect(blocks.map((_, index) => keepsWithNext(blocks, index))).toEqual([true, true, false, true, false, false]);
+  expect(blocks.map((_, index) => joinsNext(blocks, index))).toEqual([false, true, false, true, false, false]);
+});
+
+it('finds chapters that the source starts on a new page after an unfinished one', () => {
+  const { blocks } = sampleDocument([
+    { id: 'a', text: 'Long page' }, { id: 'b', type: 'heading', text: 'Runs on' }, { id: 'c', text: 'Short page' },
+    { id: 'd', type: 'heading', text: 'Chapter' }, { id: 'e', type: 'heading', text: 'Its name' }, { id: 'f', text: 'Full page' },
+    { id: 'g', text: 'No heading' },
+  ]);
+  const placed = [[0, 0.88], [1, 0.12], [1, 0.4], [2, 0.12], [2, 0.2], [2, 0.88], [3, 0.88]] as const;
+  blocks.forEach((block, index) => {
+    const [pageIndex, bottom] = placed[index]!;
+    block.sources = [{ pageIndex, bbox: [0.1, bottom - 0.02, 0.9, bottom], start: 0, end: 1 }];
+  });
+  expect([...chapterStarts(blocks)]).toEqual([3]);
+});
+
+it('knows typed bullets and numbers', () => {
+  expect(['• One', '10. Ten', '(iv) Four', '[3] Three', 'Drawn bullet', '1984 was'].map(markerLength)).toEqual([2, 4, 5, 4, 0, 0]);
+});
+
+it('cuts text where styles overlap without changing it', () => {
+  const parts = splitByStyles('may must10 leave', 0, 16, [
+    { start: 4, end: 10, kind: 'strike' }, { start: 8, end: 10, kind: 'superscript' },
+  ]);
+  expect(parts.map(({ text, kinds }) => [text, kinds]))
+    .toEqual([['may ', []], ['must', ['strike']], ['10', ['strike', 'superscript']], [' leave', []]]);
 });
 
 it('cuts text where overlapping highlights begin and end', () => {

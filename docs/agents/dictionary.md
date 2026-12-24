@@ -2,16 +2,17 @@
 
 **Role** `dictionary`
 **Scope** M1 English lookup, pack integrity and licence inventory. Decision in [ADR 0009](../adr/0009-english-dictionary-pack.md), rights in [asset licences](../ASSET_LICENSES.md).
-**Status** Lookup works in the production build. Offline use works in a patched copy of the build and needs the manifest change below.
+**Status** Lookup works in the production build, online and offline. The pack is part of the files saved for offline use.
 
 ## Interfaces
 
 - `apps/web/src/dictionary/dictionary.ts` exports `lookup(word)` and `credits()`. Import from here.
-- `LookupResult` has four states: `found`, `no-entry`, `pack-missing` (`not-found` or `unreachable`) and `pack-damaged` (with the file name). Only an unsupported browser, such as one without a secure context, makes `lookup` throw.
+- `LookupResult` has five states: `found`, `no-entry`, `no-word` (nothing in the input can be looked up, such as an emoji), `pack-missing` (`not-found` or `unreachable`) and `pack-damaged` (with the file name). Only an unsupported browser, such as one without a secure context, makes `lookup` throw.
 - `found.entries` lists headwords in order. `baseOf` is null for the word itself, otherwise `inflection`, `possessive`, `contraction` or `spelling`. An inflected form shows only the parts of speech it belongs to, so "ran" shows the verb "run".
 - `functionWord` marks grammar words. "he" finds helium, and the panel says that the grammar word itself is not covered.
 - `normalise.ts` makes the lookup keys. The build script imports the same file, so rebuild the pack after changing `dictionaryKey`.
-- The reader keeps the 16 most recently used shards as text. That is about 2 MB of characters by calculation. Heap use was not measured.
+- A file that failed its integrity check is requested past the HTTP cache the next time, so "Try again" can get a good copy. The service worker checks files before it serves them and replaces damaged ones, see [ADR 0004](../adr/0004-offline-lab-cache.md).
+- The pack reader keeps the 16 most recently used shards as text. That is about 2 MB of characters by calculation. Heap use was not measured.
 
 ## Pack
 
@@ -24,12 +25,11 @@ node scripts/dictionary-build.mjs --check  # compare the pack on disk with a fre
 
 The archive is read in memory, so no name inside it becomes a path. Output is the same on repeated runs on this machine. Another Node or zlib version may compress differently and change the hashes. Use the pinned Node.
 
-## For the lead
+## Good to know
 
-1. **Offline manifest.** Add every file under the build's `dictionary/` folder: `dictionary/en/manifest.json`, `dictionary/en/LICENSE.txt` and `dictionary/en/shards/*.bin`, 239 files and 9.3 MB. Read the folder at build time, because shard names contain hashes. The panel's own JS and CSS are already covered under `assets/`.
-2. **Git line endings.** This checkout has `core.autocrlf=true`. Add `/apps/web/public/dictionary/** -text` to `.gitattributes` before committing. Otherwise a Windows checkout rewrites `manifest.json` and the app reports a damaged pack.
-3. **Repair.** `checkCache` in `offline-worker.js` looks only for presence. A cached shard with wrong bytes shows as damaged in the panel, but "Prepare offline lab" does not replace it.
-4. **Parallel browser tests.** Vite 8.4.5 allows one preview process per project. Two builders running `pnpm test:e2e` at once fail with `vite:command-lock`, even on different ports.
+- The build reads the `dictionary/` folder and adds all its files, 239 files and 9.3 MB, to the offline manifest.
+- `.gitattributes` turns off line ending conversion for the pack. Without that, a Windows checkout would rewrite `manifest.json` and the app would report a damaged pack.
+- Vite 8.4.5 allows one preview process per project. Two people running `pnpm test:e2e` at once fail with `vite:command-lock`, even on different ports.
 
 ## Measurements
 
@@ -67,9 +67,9 @@ The texts stay in `.cache/` and are not in the repository.
 
 ## Evidence
 
-97 unit tests and 9 Chromium tests passed, with lint, typecheck and build. The unit tests check 36 inflected forms against the shipped pack. The browser tests cover lookup, a missing pack and retry, an unreachable host, a forged shard, the exact requests made, keyboard use and a 360 px screen.
+98 unit tests and 11 Chromium tests passed, with lint, typecheck and build. The unit tests check 36 inflected forms against the shipped pack. The browser tests cover lookup, input without a word, a missing pack and retry, an unreachable host, a forged shard and retry past the HTTP cache, the exact requests made, keyboard use and a 360 px screen.
 
-The offline row above came from a one-off copy of the build with the 239 files added to its worker manifest. The profile was prepared online, then the browser was closed, the server stopped and the browser reopened offline. There is no committed test for this until the manifest includes the pack.
+The offline row above came from a one-off copy of the build, made before the pack was part of the offline manifest. The profile was prepared online, then the browser was closed, the server stopped and the browser reopened offline. `tests/offline-lab.spec.ts` now covers an offline lookup after a browser restart, a damaged shard found by the check at start, and a lookup that meets one.
 
 ## Failed or changed
 
@@ -81,4 +81,4 @@ The offline row above came from a one-off copy of the build with the 239 files a
 
 ## Resume
 
-Apply the four lead items, then add a test to `tests/dictionary.spec.ts` that prepares the lab, goes offline and looks up a word. Next, block lookup until the full pack is installed, as ADR 0009 proposes, and connect lookup to selected text in the reader.
+Next, block lookup until the full pack is installed, as ADR 0009 proposes, and connect lookup to selected text in the reader.

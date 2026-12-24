@@ -3,7 +3,7 @@ import {
   areaOf, centerInside, heightOf, median, middleOf, overlap, union, unionAll, widthOf,
 } from './geometry.ts';
 import type { Box } from './geometry.ts';
-import { isRightToLeft } from './text.ts';
+import { endsSentence, isRightToLeft, joinLines, joinsWithoutSpace, listMarker } from './text.ts';
 
 /** One source run placed in the page's reading frame. */
 export type Piece = {
@@ -23,10 +23,20 @@ export type Segment = { pieces: Piece[]; box: Box; size: number };
 export type Row = { segments: Segment[]; box: Box; size: number; text: string; bold: boolean };
 
 export type RegionKind = 'figure' | 'table' | 'equation' | 'unknown';
-export type Region = { kind: RegionKind; box: Box; pieces: Piece[] };
+export type Region = {
+  kind: RegionKind;
+  box: Box;
+  pieces: Piece[];
+  /** Stands between words of a line, such as an icon or a fraction. */
+  inline?: true;
+};
 
 export type Element = { box: Box; segment: Segment } | { box: Box; region: Region };
-export type Leaf = Element[];
+export type Leaf = {
+  elements: Element[];
+  /** One cell of rows that are read across. It neither continues nor is continued. */
+  cell?: true;
+};
 
 const wideGap = 1;
 
@@ -34,9 +44,13 @@ export function verticallyAligned(a: Box, b: Box) {
   return overlap(a[1], a[3], b[1], b[3]) >= Math.min(heightOf(a), heightOf(b)) * 0.5;
 }
 
-export function needsSpace(before: Piece, after: Piece, gap: number) {
+/** Whether a gap between two neighbours, in either direction of writing, is a space. */
+export function needsSpace(before: Piece, after: Piece) {
+  const gap = Math.max(after.box[0] - before.box[2], before.box[0] - after.box[2]);
+  const size = Math.min(before.size, after.size);
+  if (joinsWithoutSpace(before.text.trimEnd(), after.text)) return gap > size * 0.8;
   if (before.run.origin === 'ocr' || after.run.origin === 'ocr') return true;
-  return gap > Math.min(before.size, after.size) * 0.13;
+  return gap > size * 0.13;
 }
 
 export function piecesText(pieces: readonly Piece[]) {
@@ -44,8 +58,7 @@ export function piecesText(pieces: readonly Piece[]) {
   let previous: Piece | undefined;
   for (const piece of pieces) {
     if (piece.duplicate) continue;
-    const separate = previous && !text.endsWith(' ') && !piece.text.startsWith(' ') &&
-      needsSpace(previous, piece, Math.abs(piece.box[0] - previous.box[2]));
+    const separate = previous && !text.endsWith(' ') && !piece.text.startsWith(' ') && needsSpace(previous, piece);
     text += (separate ? ' ' : '') + piece.text;
     previous = piece;
   }
@@ -119,6 +132,8 @@ export function toRows(segments: readonly Segment[]): Row[] {
     if (isRightToLeft(group.map((segment) => piecesText(segment.pieces)).join(' '))) {
       group.reverse();
       for (const segment of group) segment.pieces.sort((a, b) => b.box[0] - a.box[0]);
+      // Files often store such lines from left to right, so a space sits on the wrong side of its word.
+      for (const piece of group.flatMap(({ pieces }) => pieces)) if (piece.run.origin === 'digital') piece.text = piece.text.trim();
     }
     const pieces = group.flatMap((segment) => segment.pieces);
     const letters = pieces.reduce((total, { text }) => total + text.trim().length, 0);
@@ -127,7 +142,7 @@ export function toRows(segments: readonly Segment[]): Row[] {
       segments: group,
       box: unionAll(group.map((segment) => segment.box)),
       size: sizeOf(pieces),
-      text: group.map((segment) => piecesText(segment.pieces)).join(' '),
+      text: joinLines(group.map((segment) => piecesText(segment.pieces))),
       bold: bold >= letters * 0.9,
     };
   });
@@ -136,11 +151,93 @@ export function toRows(segments: readonly Segment[]): Row[] {
 export const isRegion = (element: Element): element is { box: Box; region: Region } => 'region' in element;
 export const segmentText = (segment: Segment) => piecesText(segment.pieces);
 
-type Gutter = { x: number; facing: number; bands: Element[][] };
+type Band = { elements: Element[]; spanning: boolean; rows: PairedRows | null };
+type Gutter = { x: number; facing: number; bands: Band[] };
 
 /** How many text lines an element stands for when judging whether two columns face each other. */
 function weightOf(element: Element, lineHeight: number) {
-  return isRegion(element) ? Math.min(10, Math.max(1, Math.round(heightOf(element.box) / lineHeight))) : 1;
+  return isRegion(element) && !element.region.inline ? Math.min(10, Math.max(1, Math.round(heightOf(element.box) / lineHeight))) : 1;
+}
+
+type Line = { box: Box; size: number; text: string; cells: number };
+
+function linesOf(elements: readonly Element[]): Line[] {
+  return toRows(elements.flatMap((element) => isRegion(element) ? [] : [element.segment]))
+    .map(({ box, size, text, segments }) => ({ box, size, text, cells: segments.length }));
+}
+
+const pitchesOf = (lines: readonly Line[]) => lines.slice(1).map((line, index) => middleOf(line.box) - middleOf(lines[index]!.box));
+
+const usualPitch = (lines: readonly Line[]) => {
+  const pitches = pitchesOf(lines).sort((a, b) => a - b);
+  return pitches[Math.floor(pitches.length * 0.2)] ?? Infinity;
+};
+
+/** First lines of the blocks that extra space sets apart. */
+function blockStarts(lines: readonly Line[], usual: number) {
+  const pitches = pitchesOf(lines);
+  return lines.filter((_, index) => index === 0 || pitches[index - 1]! > usual * 1.3);
+}
+
+/** Short names, keys or labels, each on a line of its own instead of running on. */
+function isLabelColumn(lines: readonly Line[], texts: readonly Line[]) {
+  // Labels in small letters look like the middle of a sentence unless their texts are longer.
+  const inner = texts.length >= lines.length * 1.5 ? 0 : lines.filter(({ text }) => /^\p{Ll}/u.test(text)).length;
+  const markers = lines.filter(({ text }) => listMarker.test(text) || !/\p{L}{2}/u.test(text)).length;
+  return inner <= lines.length * 0.25 && markers <= lines.length * 0.25 &&
+    lines.reduce((total, { text }) => total + text.length, 0) / lines.length <= 40;
+}
+
+type PairedRows = { tops: number[]; short: boolean };
+
+/** Whether a line begins an entry instead of going on with the one above it. */
+function opensEntry(lines: readonly Line[], index: number, edge: number, usual: number) {
+  const line = lines[index]!;
+  const before = lines[index - 1];
+  if (!before || middleOf(line.box) - middleOf(before.box) > usual * 1.3) return true;
+  const firstWord = line.text.split(' ', 1)[0]!.length / line.text.length * widthOf(line.box);
+  return before.box[2] + firstWord + before.size * 0.8 < edge || (endsSentence(before.text) && !/^\p{Ll}/u.test(line.text));
+}
+
+/** The first lines of cells that extra space sets apart, or none when they may as well be paragraphs. */
+function cellStarts(lines: readonly Line[], usual: number, lineHeight: number) {
+  const starts = blockStarts(lines, usual);
+  const gaps = starts.slice(1).map((line) => line.box[1] - lines[lines.indexOf(line) - 1]!.box[3]);
+  // Rows leave uneven space below the shorter cell. Paragraphs in columns are spaced evenly.
+  const uneven = Math.max(...gaps) - Math.min(...gaps) > lineHeight * 0.6;
+  // A column that starts in the middle of a sentence goes on from the one before it.
+  const continues = starts.some(({ text }) => /^\p{Ll}/u.test(text));
+  return uneven || (starts.length >= 4 && !continues) ? starts : [];
+}
+
+/**
+ * Rows that must be read across, such as a term with its definition or two languages side
+ * by side. Facing columns of prose also share lines, so the entries have to start together.
+ */
+function pairRows(left: readonly Element[], right: readonly Element[], lineHeight: number): PairedRows | null {
+  const sides = [linesOf(left), linesOf(right)] as const;
+  if (sides.some((lines) => lines.length < 3)) return null;
+  // One side may have a single line in every row, so its own spacing says nothing.
+  const usual = Math.min(...sides.map(usualPitch));
+  const keySets = ([[sides[0], sides[1]], [sides[1], sides[0]]] as const).flatMap(([lines, texts]) => [
+    { lines, texts, starts: isLabelColumn(lines, texts) ? lines : [] },
+    { lines, texts, starts: cellStarts(lines, usual, lineHeight) },
+  ]);
+  for (const { lines, texts, starts } of keySets) {
+    const edge = Math.max(...texts.map(({ box }) => box[2]));
+    const pairs = starts.flatMap((key) => {
+      const index = texts.findIndex((text) => Math.abs(middleOf(key.box) - middleOf(text.box)) < lineHeight * 0.35);
+      return index < 0 ? [] : [{ top: Math.min(key.box[1], texts[index]!.box[1]), opens: opensEntry(texts, index, edge, usual) }];
+    });
+    if (pairs.length < 3 || pairs.length < starts.length * 0.8) continue;
+    if (pairs.filter(({ opens }) => opens).length < pairs.length * 0.8) continue;
+    const average = texts.reduce((total, { text }) => total + text.length, 0) / texts.length;
+    return {
+      tops: pairs.map(({ top }) => top),
+      short: starts.length === lines.length && average <= 40 && pairs.length >= texts.length * 0.8,
+    };
+  }
+  return null;
 }
 
 function splitAt(elements: readonly Element[], x: number, lineHeight: number): Gutter | null {
@@ -149,12 +246,12 @@ function splitAt(elements: readonly Element[], x: number, lineHeight: number): G
   const sorted = [...elements].sort((a, b) => a.box[1] - b.box[1]);
 
   // Alternating runs of spanning content and side-by-side content, top to bottom.
-  const bands: Element[][] = [[]];
+  const groups: Element[][] = [[]];
   let spanning: Element | undefined;
   for (const element of sorted) {
     if (crosses(element)) {
-      if (!spanning) bands.push([]);
-      bands.at(-1)!.push(element);
+      if (!spanning) groups.push([]);
+      groups.at(-1)!.push(element);
       spanning = element;
       continue;
     }
@@ -166,25 +263,32 @@ function splitAt(elements: readonly Element[], x: number, lineHeight: number): G
       !sorted.some((other) => other !== element && !crosses(other) &&
         isLeft(other) !== isLeft(element) && verticallyAligned(other.box, element.box));
     if (continues) {
-      bands.at(-1)!.push(element);
+      groups.at(-1)!.push(element);
       spanning = element;
       continue;
     }
-    if (spanning) bands.push([]);
+    if (spanning) groups.push([]);
     spanning = undefined;
-    bands.at(-1)!.push(element);
+    groups.at(-1)!.push(element);
   }
 
   let facing = 0;
   let leftEdge = -Infinity;
   let rightEdge = Infinity;
   const texts: [string[], string[]] = [[], []];
-  for (const band of bands) {
-    if (band.some(crosses)) continue;
-    const sides: [Element[], Element[]] = [band.filter(isLeft), band.filter((element) => !isLeft(element))];
+  const bands: Band[] = [];
+  for (const group of groups) {
+    if (group.length === 0) continue;
+    const band: Band = { elements: group, spanning: group.some(crosses), rows: null };
+    bands.push(band);
+    if (band.spanning) continue;
+    const sides: [Element[], Element[]] = [group.filter(isLeft), group.filter((element) => !isLeft(element))];
     if (sides.some((side) => side.length === 0)) continue;
     const [left, right] = sides.map((side) => unionAll(side.map(({ box }) => box))) as [Box, Box];
     if (overlap(left[1], left[3], right[1], right[3]) <= 0) continue;
+    band.rows = pairRows(...sides, lineHeight);
+    // Short cells on both sides are a table, which is recognized row by row.
+    if (band.rows?.short) return null;
     const [leftWeight, rightWeight] = sides.map((side) =>
       side.reduce((total, element) => total + weightOf(element, lineHeight), 0)) as [number, number];
     facing += Math.min(leftWeight, rightWeight);
@@ -196,45 +300,63 @@ function splitAt(elements: readonly Element[], x: number, lineHeight: number): G
   }
   // Prose columns, not table cells, list numbers or contents-page numbers.
   const isColumn = (lines: string[]) => lines.length >= 2 && lines.join('').length / lines.length >= 10;
-  if (facing < 3 || rightEdge - leftEdge < lineHeight * 0.45 || !texts.every(isColumn)) return null;
-  return { x, facing, bands: bands.filter((band) => band.length > 0) };
+  const paired = bands.some(({ rows }) => rows);
+  if (facing < 3 || rightEdge - leftEdge < lineHeight * 0.45 || !(paired || texts.every(isColumn))) return null;
+  return { x, facing, bands };
 }
 
 function findGutter(elements: readonly Element[]): Gutter | null {
   const segments = elements.flatMap((element) => isRegion(element) ? [] : [element.segment]);
   if (segments.length < 4) return null;
   const lineHeight = median(segments.map((segment) => segment.size)) * 1.2;
-  const starts = new Map<number, number>();
+  const starts = new Map<number, { left: number; count: number }>();
   for (const { box } of segments) {
     const key = Math.round(box[0] / 2);
-    starts.set(key, Math.min(box[0], starts.get(key) ?? Infinity));
+    const known = starts.get(key);
+    starts.set(key, { left: Math.min(box[0], known?.left ?? Infinity), count: (known?.count ?? 0) + 1 });
   }
-  const counts = new Map<number, number>();
-  for (const { box } of segments) counts.set(Math.round(box[0] / 2), (counts.get(Math.round(box[0] / 2)) ?? 0) + 1);
-  const candidates = [...starts].sort(([a], [b]) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || a - b).slice(0, 24);
+  const candidates = [...starts].sort(([a, { count: first }], [b, { count: second }]) => second - first || a - b).slice(0, 24);
   let best: Gutter | null = null;
-  for (const [, start] of candidates) {
-    const gutter = splitAt(elements, start - 1.5, lineHeight);
+  for (const [, { left }] of candidates) {
+    const gutter = splitAt(elements, left - 1.5, lineHeight);
     if (gutter && (!best || gutter.facing > best.facing)) best = gutter;
   }
   return best;
 }
 
+/** Cells of paired rows in reading order. A row of three or more cells is kept as a picture. */
+function readAcross(left: readonly Element[], right: readonly Element[], tops: readonly number[]): Leaf[] {
+  const elements = [...left, ...right];
+  const hasInnerCells = [left, right].some((side) => linesOf(side).filter(({ cells }) => cells > 1).length >= 3);
+  if (hasInnerCells) {
+    const box = unionAll(elements.map((element) => element.box));
+    const pieces = elements.flatMap((element) => isRegion(element) ? element.region.pieces : element.segment.pieces);
+    return [{ elements: [{ box, region: { kind: 'table', box, pieces } }] }];
+  }
+  const rowOf = ({ box }: Element) => Math.max(0, tops.filter((top) => top <= middleOf(box)).length - 1);
+  const isRtl = isRightToLeft(elements.map((element) => isRegion(element) ? '' : segmentText(element.segment)).join(' '));
+  return tops.flatMap((_, row) => (isRtl ? [right, left] : [left, right]).flatMap((side): Leaf[] => {
+    const own = side.filter((element) => rowOf(element) === row);
+    return own.length > 0 ? [{ elements: own, cell: true }] : [];
+  }));
+}
+
 /** Column regions in reading order, or null when the page alternates too often to trust. */
 export function orderElements(elements: Element[], depth = 0): Leaf[] | null {
   const gutter = depth < 6 ? findGutter(elements) : null;
-  if (!gutter) return elements.length > 0 ? [elements] : [];
+  if (!gutter) return elements.length > 0 ? [{ elements }] : [];
   const { x, bands } = gutter;
-  const isSpanning = (band: Element[]) => band.some(({ box }) => box[0] < x - 1 && box[2] > x + 1);
-  if (bands.filter((band) => !isSpanning(band)).length > 5) return null;
+  if (bands.filter(({ spanning, rows }) => !spanning && !rows).length > 5) return null;
   const leaves: Leaf[] = [];
-  for (const band of bands) {
-    const parts = isSpanning(band)
-      ? [band]
-      : [band.filter(({ box }) => box[2] <= x + 1), band.filter(({ box }) => box[2] > x + 1)];
-    for (const part of parts) {
+  for (const { elements: band, spanning, rows } of bands) {
+    const [left, right] = [band.filter(({ box }) => box[2] <= x + 1), band.filter(({ box }) => box[2] > x + 1)];
+    if (rows) {
+      leaves.push(...readAcross(left, right, rows.tops));
+      continue;
+    }
+    for (const part of spanning ? [band] : [left, right]) {
       if (part.length === 0) continue;
-      const inner = part.length < elements.length ? orderElements(part, depth + 1) : [part];
+      const inner = part.length < elements.length ? orderElements(part, depth + 1) : [{ elements: part }];
       if (!inner) return null;
       leaves.push(...inner);
     }
@@ -264,7 +386,10 @@ export function takeInside<T extends { box: Box }>(items: readonly T[], box: Box
 }
 
 export function isThinRule(box: Box) {
-  return Math.min(widthOf(box), heightOf(box)) <= 4 && Math.max(widthOf(box), heightOf(box)) >= 8 * Math.min(widthOf(box), heightOf(box));
+  const thickness = Math.min(widthOf(box), heightOf(box));
+  const length = Math.max(widthOf(box), heightOf(box));
+  // The bar of a fraction can be as short as one digit.
+  return (thickness <= 4 && length >= thickness * 8) || (thickness <= 1.5 && length >= thickness * 3);
 }
 
 export function joinRegions(a: Region, b: Region): Region {

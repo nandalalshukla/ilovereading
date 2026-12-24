@@ -13,11 +13,20 @@ export function displayBox([xMin, yMin, xMax, yMax]: NormBox, rotation: number):
   }
 }
 
+const lowHeight = 36;
+
+/** Whether a picture is about as low as a line of text, such as an equation or a check box, in points. */
+export function isLowPicture(box: NormBox, page: SourcePageSize | undefined) {
+  if (!page) return false;
+  const [, yMin, , yMax] = displayBox(box, page.rotation);
+  return (yMax - yMin) * page.height <= lowHeight;
+}
+
 export type CropSize = { width: number; height: number };
 
 const pixelsPerPoint = 1.5;
-/** "View original page" and its spacing under a picture. */
-export const regionActionHeight = 40;
+/** Side of the target that opens the original page, below a picture or beside an equation. */
+export const regionActionSize = 44;
 
 /** Fits a crop in the text column without enlarging it past a readable scale. */
 export function cropSize(

@@ -1,6 +1,7 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import { loadReflowDocument } from '../document/load-document';
 import type { ReflowDocument } from '../document/model';
+import { planOcr } from '../ocr/plan-ocr';
 import { openPdf, readPdf } from '../pdf-source';
 import type { SourcePageSize } from './source-geometry';
 import { sourcePageSize } from './source-render';
@@ -16,12 +17,30 @@ export type OpenBook = {
 
 export class BookError extends Error {}
 
-type OnPage = (done: number, total: number) => void;
+export type OpeningProgress = {
+  /** Finished pages. */
+  done: number;
+  total: number;
+  /** What happens to the next page. A scan takes seconds, so the reader is told why. */
+  step: 'reading' | 'scan' | 'picture';
+};
+
+type OnProgress = (progress: OpeningProgress) => void;
 
 /** The only place the reader gets its text from. OCR decides per page whether it is needed. */
-async function readDocument(pdf: PDFDocumentProxy, signal: AbortSignal, onPage: OnPage): Promise<ReflowDocument> {
+async function readDocument(pdf: PDFDocumentProxy, signal: AbortSignal, onProgress: OnProgress): Promise<ReflowDocument> {
+  const total = pdf.numPages;
+  let done = 0;
+  onProgress({ done, total, step: 'reading' });
   const { recognizeSourcePage } = await import('../ocr/recognize-page');
-  return loadReflowDocument(pdf, signal, onPage, recognizeSourcePage);
+  return loadReflowDocument(pdf, signal, (finished) => {
+    done = finished;
+    onProgress({ done, total, step: 'reading' });
+  }, (page, sourcePage, pageSignal) => {
+    const plan = planOcr(sourcePage);
+    if (plan.recognize) onProgress({ done, total, step: plan.reason === 'unread-image' ? 'picture' : 'scan' });
+    return recognizeSourcePage(page, sourcePage, pageSignal);
+  });
 }
 
 async function sourceBlob(source: BookSource, signal: AbortSignal): Promise<Blob> {
@@ -32,7 +51,7 @@ async function sourceBlob(source: BookSource, signal: AbortSignal): Promise<Blob
 }
 
 /** The caller owns the book until it aborts the signal, which also stops the PDF worker. */
-export async function openBook(source: BookSource, signal: AbortSignal, onPage: OnPage): Promise<OpenBook> {
+export async function openBook(source: BookSource, signal: AbortSignal, onProgress: OnProgress): Promise<OpenBook> {
   let task: PDFDocumentLoadingTask | undefined;
   const destroy = () => {
     void task?.destroy().catch(() => undefined);
@@ -48,7 +67,7 @@ export async function openBook(source: BookSource, signal: AbortSignal, onPage: 
     task = openPdf(data);
     const pdf = await task.promise;
     signal.throwIfAborted();
-    const document = await readDocument(pdf, signal, onPage);
+    const document = await readDocument(pdf, signal, onProgress);
     const pageSizes = new Map<number, SourcePageSize>();
     for (const block of document.blocks) {
       const pageIndex = block.type === 'region' ? block.sources[0]?.pageIndex : undefined;

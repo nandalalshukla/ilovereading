@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ActionButton } from './action-button';
 import { checkBrowser } from './browser-checks';
 
 export function BrowserChecks() {
@@ -16,12 +17,12 @@ export function BrowserChecks() {
 
   return (
     <section aria-labelledby="browser-checks">
-      <h2 id="browser-checks">Browser compatibility</h2>
-      <p>Check the browser features needed for local PDF processing and storage.</p>
-      <button type="button" disabled={running} onClick={() => void runBrowserChecks()}>
-        {running ? 'Checking browser…' : 'Run browser checks'}
-      </button>
-      <p role="status">{results && !running ? 'Browser checks complete.' : ''}</p>
+      <h2 id="browser-checks">This browser</h2>
+      <p>Check that this browser can do what the reader needs to open, store and recognise PDFs on this device.</p>
+      <ActionButton className="primary" disabled={running} onClick={() => void runBrowserChecks()}>
+        {running ? 'Checking…' : 'Check this browser'}
+      </ActionButton>
+      <p role="status">{results && !running ? 'All checks finished.' : ''}</p>
       {results && (
         <dl>
           {results.map(({ label, status }) => (

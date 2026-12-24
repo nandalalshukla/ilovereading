@@ -1,40 +1,30 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, CSSProperties, KeyboardEvent } from 'react';
 import type { Locator, TextRange } from '../document/model';
-import { coverageNotes } from './coverage-notes';
-import type { CoverageNote } from './coverage-notes';
+import { ActionButton } from '../action-button';
+import { coverageNotes, formatPages, plainSummary } from './coverage-notes';
 import { rangesFromDom } from './dom-selection';
-import { createPosition, normalizeRanges, quoteText, resolveLocator, sourceBoxes, sourcePageAt } from './locator';
+import { createPosition, normalizeRanges, quoteText, resolveLocator, sourceBoxes, sourcePageAt, sourcePagesOf } from './locator';
 import type { OpenBook } from './open-book';
 import { PageContent, PageSizeContext, SourceContext } from './page-content';
 import type { BlockHighlight, PageSource } from './page-content';
 import { PagedView } from './paged-view';
 import type { TurnHandle } from './paged-view';
 import { firstTextOffset, pageAt } from './paginate';
+import { CoverageNotes, HighlightList } from './panel-content';
 import { Panel, TextSettings } from './reader-controls';
-import { useBookLayout, usePrefersReducedMotion, useStageSize } from './reader-hooks';
+import { useBookLayout, useForcedColors, useMessage, usePrefersReducedMotion, useStageSize } from './reader-hooks';
 import { ScrollView } from './scroll-view';
 import type { Place, ScrollHandle } from './scroll-view';
 import { SelectionMenu } from './selection-menu';
 import { placeHighlights, readSession, writeSession } from './session';
 import type { BookSession, PlacedHighlight } from './session';
-import { canShowTwoPages } from './settings';
+import { canShowTwoPages, typography } from './settings';
 import type { ReaderSettings } from './settings';
 import { SourceView } from './source-view';
 import { useSelection } from './use-selection';
 
 type PanelName = 'text' | 'highlights' | 'about';
-
-const families = {
-  serif: '"Iowan Old Style", Charter, "Palatino Linotype", Palatino, Georgia, serif',
-  sans: 'system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-};
-
-const typography = ({ size, family, leading }: ReaderSettings) => ({
-  '--reflow-size': `${size}px`,
-  '--reflow-leading': leading,
-  '--reflow-family': families[family],
-}) as CSSProperties;
 
 const sameRanges = (a: readonly TextRange[], b: readonly TextRange[]) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -56,14 +46,15 @@ export function Reader({ book, title, settings, onSettings }: {
 
   const [session, setSession] = useState<BookSession>(() => readSession(revisionId));
   const [panel, setPanel] = useState<PanelName | null>(null);
-  const [sourcePage, setSourcePage] = useState<number | null>(null);
-  const [message, setMessage] = useState('');
+  const [original, setOriginal] = useState<{ pageIndex: number; isLarge: boolean } | null>(null);
+  const [message, setMessage] = useMessage();
   const [scrollShare, setScrollShare] = useState<number | null>(null);
   const [jumps, setJumps] = useState(0);
 
-  const stageSize = useStageSize(stage);
-  const { layout, state: layoutState } = useBookLayout(book, measureHost, stageSize, settings);
+  const { size: stageSize, isShown } = useStageSize(stage);
+  const { layout, state: layoutState } = useBookLayout(book, measureHost, stageSize, isShown, settings);
   const prefersReducedMotion = usePrefersReducedMotion();
+  const hasForcedColors = useForcedColors();
   const { menu, menuElement, isKeyboardMode, clear, onKey, openHighlight } = useSelection(text, stage);
 
   useEffect(() => writeSession(revisionId, session), [revisionId, session]);
@@ -84,7 +75,7 @@ export function Reader({ book, title, settings, onSettings }: {
   const notes = useMemo(() => coverageNotes(text), [text]);
   const warningCount = notes.filter(({ kind }) => kind === 'warning').length;
   const source = useMemo<PageSource>(
-    () => ({ pdf, pages: pageSizes, viewOriginal: setSourcePage }), [pdf, pageSizes],
+    () => ({ pdf, pages: pageSizes, viewOriginal: (pageIndex, isLarge) => setOriginal({ pageIndex, isLarge }) }), [pdf, pageSizes],
   );
   const indexById = useMemo(() => new Map(blocks.map(({ id }, index) => [id, index])), [blocks]);
 
@@ -133,8 +124,20 @@ export function Reader({ book, title, settings, onSettings }: {
     stage.current?.focus({ preventScroll: true });
   }
 
+  // The browser drops the focus to the page when its element goes away, for example a link on
+  // a page that was laid out again. Then the arrow keys would stop turning pages.
+  const lastFocused = useRef<Element | null>(null);
+  useEffect(() => {
+    if (document.activeElement !== document.body || !lastFocused.current || lastFocused.current.isConnected) return;
+    lastFocused.current = null;
+    focusStage();
+  });
+
+  // An open dialog would block the rest of the app after the reader is hidden.
+  useEffect(() => { if (!isShown) setOriginal(null); }, [isShown]);
+
   function closeSource() {
-    setSourcePage(null);
+    setOriginal(null);
     // Safari does not focus a clicked button, so the dialog has nothing to give focus back to.
     window.setTimeout(() => { if (document.activeElement === document.body) focusStage(); }, 0);
   }
@@ -179,7 +182,7 @@ export function Reader({ book, title, settings, onSettings }: {
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || sourcePage !== null) return;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || original) return;
     const target = event.target as HTMLElement;
     const isOnStage = target === stage.current;
     if (event.key === 'Escape') {
@@ -199,12 +202,12 @@ export function Reader({ book, title, settings, onSettings }: {
 
   function addHighlight(locator: Locator) {
     if (placed.some(({ ranges }) => ranges && sameRanges(ranges, locator.ranges))) {
-      setMessage('This text is already highlighted.');
+      setMessage({ text: 'This text is already highlighted.', kind: 'brief' });
     } else {
       highlightCount += 1;
       const id = `highlight-${highlightCount}`;
       setSession((previous) => ({ ...previous, highlights: [...previous.highlights, { id, locator }] }));
-      setMessage('Highlighted.');
+      setMessage({ text: 'Highlighted.', kind: 'quiet' });
     }
     clear();
     focusStage();
@@ -214,17 +217,17 @@ export function Reader({ book, title, settings, onSettings }: {
     setSession((previous) => ({
       ...previous, highlights: previous.highlights.filter((highlight) => highlight.id !== id),
     }));
-    setMessage('Highlight removed.');
+    setMessage({ text: 'Highlight removed.', kind: 'quiet' });
   }
 
   async function copy(ranges: readonly TextRange[]) {
     try {
       await navigator.clipboard.writeText(quoteText(text, ranges, '\n\n'));
-      setMessage('Copied.');
+      setMessage({ text: 'Copied.', kind: 'brief' });
       clear();
       focusStage();
     } catch {
-      setMessage('The browser blocked copying. Use its own copy command instead.');
+      setMessage({ text: 'The browser blocked copying. Use its own copy command instead.', kind: 'problem' });
     }
   }
 
@@ -252,6 +255,9 @@ export function Reader({ book, title, settings, onSettings }: {
   const lastShown = Math.min(pageCount, (spread + 1) * pagesPerSpread);
   const pageStatus = firstShown === lastShown
     ? `Page ${firstShown} of ${pageCount}` : `Pages ${firstShown}–${lastShown} of ${pageCount}`;
+  const shownPages = isScroll
+    ? null : sourcePagesOf(blocks, layout?.pages.slice(firstShown - 1, lastShown).flatMap(({ fragments }) => fragments) ?? []);
+  const pdfPages = shownPages ?? (pdfPage === null ? [] : [pdfPage]);
   const share = isScroll
     ? scrollShare ?? place.blockIndex / Math.max(1, blocks.length - 1)
     : lastShown / Math.max(1, pageCount);
@@ -269,14 +275,17 @@ export function Reader({ book, title, settings, onSettings }: {
   );
 
   return (
-    <div className="reflow-reader" data-tone={settings.tone} onKeyDown={onKeyDown}>
+    <div
+      className="reflow-reader" data-tone={settings.tone}
+      onKeyDown={onKeyDown} onFocus={(event) => { lastFocused.current = event.target; }}
+    >
       <header className="reflow-bar">
         <h3 title={title}>{title}</h3>
         <div className="reflow-buttons">
           {panelButton('text', 'Text')}
           {panelButton('highlights', placed.length > 0 ? `Highlights (${placed.length})` : 'Highlights')}
-          {panelButton('about', warningCount > 0 ? `Notes (${warningCount})` : 'Notes')}
-          <button type="button" aria-label="View original page" onClick={() => setSourcePage(pdfPage ?? 0)}>Original</button>
+          {panelButton('about', warningCount > 0 ? `Check text (${warningCount})` : 'About')}
+          <button type="button" aria-label="View original page" onClick={() => setOriginal({ pageIndex: pdfPage ?? 0, isLarge: false })}>Original</button>
         </div>
       </header>
 
@@ -284,7 +293,7 @@ export function Reader({ book, title, settings, onSettings }: {
         <Panel title="Text and layout" onClose={closePanel}>
           <TextSettings
             settings={settings} onChange={onSettings} prefersReducedMotion={prefersReducedMotion}
-            roomForTwo={canShowTwoPages(stageSize?.width ?? 0, settings.size)}
+            hasForcedColors={hasForcedColors} roomForTwo={canShowTwoPages(stageSize?.width ?? 0, settings.size)}
           />
         </Panel>
       )}
@@ -295,19 +304,14 @@ export function Reader({ book, title, settings, onSettings }: {
       )}
       {panel === 'about' && (
         <Panel title="About this text" onClose={closePanel}>
-          <CoverageNotes notes={notes} />
-          {layout && (
-            <p className="reflow-hint">
-              Last layout: {pageCount} {isScroll ? 'section' : 'page'}{pageCount === 1 ? '' : 's'} in {Math.round(layout.timing.total)} ms.
-            </p>
-          )}
+          <CoverageNotes notes={notes} summary={plainSummary(text)} />
         </Panel>
       )}
 
       <div
         ref={stage} className="reflow-stage" tabIndex={0} role="group"
         aria-label="Book text" aria-describedby="reflow-keys"
-        style={typography(layout?.settings ?? settings)}
+        style={layout ? typography(layout.settings, layout.geometry) as CSSProperties : undefined}
         onCopy={onCopy} onPointerDown={() => setPanel(null)}
       >
         <PageSizeContext value={pageSizes}>
@@ -344,78 +348,42 @@ export function Reader({ book, title, settings, onSettings }: {
       )}
 
       <footer className="reflow-footer">
-        <button type="button" disabled={isAtStart} onClick={() => go(-1)}>
+        <ActionButton disabled={isAtStart} onClick={() => go(-1)}>
           <span aria-hidden="true">←</span> {isScroll ? 'Back' : 'Previous'}
-        </button>
+        </ActionButton>
         <div className="reflow-progress">
           <p role="status">
             {!layout || layoutState === 'slow' ? 'Laying out pages…' : (
               <>
                 {isScroll ? `${Math.round(share * 100)}% of the text` : pageStatus}
-                {pdfPage !== null && <span className="reflow-pdf-page"><span> · </span>PDF page {pdfPage + 1}</span>}
+                {pdfPages.length > 0 && <span className="reflow-pdf-page"><span> · </span>PDF {formatPages(pdfPages)}</span>}
               </>
             )}
           </p>
           <span className="reflow-track" aria-hidden="true"><span style={{ inlineSize: `${share * 100}%` }} /></span>
         </div>
-        <button type="button" disabled={isAtEnd} onClick={() => go(1)}>
+        <ActionButton disabled={isAtEnd} onClick={() => go(1)}>
           {isScroll ? 'Forward' : 'Next'} <span aria-hidden="true">→</span>
-        </button>
+        </ActionButton>
       </footer>
       <p id="reflow-keys" className="reflow-keys" data-active={isKeyboardMode || undefined}>
         {isKeyboardMode
           ? 'Arrow keys choose a word. Hold Shift to select more. Enter opens the menu, Escape stops.'
           : `Arrow keys ${isScroll ? 'move through the text' : 'turn pages'}. Enter starts selecting text.`}
       </p>
-      <p role="status" className="reflow-hidden reflow-message">{message}</p>
-      <div ref={measureHost} className="reflow-measure-host" style={typography(settings)} aria-hidden="true" />
-      {sourcePage !== null && (
-        <SourceView pdf={pdf} initialPage={sourcePage} highlights={sourceHighlights} onClose={closeSource} />
+      <div className="reflow-toast" data-kind={message?.kind ?? 'quiet'}>
+        <p role="status" className="reflow-message">{message?.text}</p>
+        {message?.kind === 'problem' && (
+          <button type="button" className="reflow-link" onClick={() => { setMessage(null); focusStage(); }}>Dismiss</button>
+        )}
+      </div>
+      <div ref={measureHost} className="reflow-measure-host" aria-hidden="true" />
+      {original && (
+        <SourceView
+          pdf={pdf} initialPage={original.pageIndex} startsLarge={original.isLarge}
+          highlights={sourceHighlights} onClose={closeSource}
+        />
       )}
     </div>
-  );
-}
-
-function HighlightList({ highlights, onGoTo, onRemove }: {
-  highlights: readonly PlacedHighlight[];
-  onGoTo: (highlight: PlacedHighlight) => void;
-  onRemove: (id: string) => void;
-}) {
-  return (
-    <>
-      <p className="reflow-hint">Kept only until you close or reload this tab.</p>
-      {highlights.length === 0 && <p>Select text on the page, then choose Highlight.</p>}
-      <ul className="reflow-highlights">
-        {highlights.map((highlight) => (
-          <li key={highlight.id}>
-            <blockquote>{highlight.text}</blockquote>
-            {!highlight.ranges && (
-              <p className="reflow-hint">The text for this highlight was not found, so it is not shown on the page.</p>
-            )}
-            <div className="reflow-buttons">
-              <button type="button" disabled={!highlight.ranges} onClick={() => onGoTo(highlight)}>Go to</button>
-              <button type="button" onClick={() => onRemove(highlight.id)}>Remove</button>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
-function CoverageNotes({ notes }: { notes: readonly CoverageNote[] }) {
-  return (
-    <>
-      <p>This text was rebuilt from the PDF. The original file is unchanged.</p>
-      {notes.length === 0 ? <p>Nothing was left out, and no problems were found.</p> : (
-        <ul className="reflow-notes">
-          {notes.map((note) => (
-            <li key={note.text} data-kind={note.kind}>
-              {note.kind === 'warning' && <strong>Check the original. </strong>}{note.text}
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
   );
 }

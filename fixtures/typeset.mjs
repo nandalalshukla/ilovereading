@@ -89,8 +89,15 @@ export function breakLines(source, { width, size, font = 'regular', indent = 0, 
   return lines;
 }
 
-/** Writes a complete PDF from pages of { content, media, crop, rotate }. */
-export function buildPdf(pages, security) {
+/** Number of the first object in `extra` of a document with this many pages. */
+export const firstExtraObject = (pageCount) => 3 + fontObjects.length + pageCount * 2;
+
+/**
+ * Writes a complete PDF from pages of { content, media, crop, rotate }. A page may also have
+ * `images` (names to object numbers), `annotations` (object numbers) and a `filter` that its
+ * content already went through. `extra` holds further objects of { head, stream }.
+ */
+export function buildPdf(pages, security, extra = []) {
   const pageStart = 3 + fontObjects.length;
   const fonts = fontObjects.map((_, index) => `/F${index + 1} ${3 + index} 0 R`).join(' ');
   const objects = [
@@ -98,25 +105,28 @@ export function buildPdf(pages, security) {
     { head: `<< /Type /Pages /Kids [${pages.map((_, index) => `${pageStart + index * 2} 0 R`).join(' ')}] /Count ${pages.length} >>` },
     ...fontObjects.map((head) => ({ head })),
   ];
-  for (const [index, { content, media, crop, rotate }] of pages.entries()) {
-    const extra = (crop ? ` /CropBox [${crop.join(' ')}]` : '') + (rotate ? ` /Rotate ${rotate}` : '');
+  for (const [index, { content, media, crop, rotate, images, annotations, filter }] of pages.entries()) {
+    const entries = (crop ? ` /CropBox [${crop.join(' ')}]` : '') + (rotate ? ` /Rotate ${rotate}` : '') +
+      (annotations ? ` /Annots [${annotations.map((number) => `${number} 0 R`).join(' ')}]` : '');
+    const pictures = images ? ` /XObject << ${Object.entries(images).map(([name, number]) => `/${name} ${number} 0 R`).join(' ')} >>` : '';
     objects.push(
-      { head: `<< /Type /Page /Parent 2 0 R /MediaBox [${media.join(' ')}]${extra} /Resources << /Font << ${fonts} >> >> /Contents ${pageStart + index * 2 + 1} 0 R >>` },
-      { stream: Buffer.from(content, 'latin1') },
+      { head: `<< /Type /Page /Parent 2 0 R /MediaBox [${media.join(' ')}]${entries} /Resources << /Font << ${fonts} >>${pictures} >> /Contents ${pageStart + index * 2 + 1} 0 R >>` },
+      { stream: Buffer.from(content, 'latin1'), entries: filter ? `/Filter /${filter} ` : '' },
     );
   }
+  objects.push(...extra);
   if (security) objects.push({ head: security.dictionary });
 
   const parts = [Buffer.from('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n', 'latin1')];
   let length = parts[0].length;
   const add = (part) => { parts.push(part); length += part.length; };
   const offsets = [];
-  for (const [index, { head, stream }] of objects.entries()) {
+  for (const [index, { head, stream, entries = '' }] of objects.entries()) {
     offsets.push(length);
     const number = index + 1;
     if (stream) {
       const data = security ? security.encrypt(stream, number) : stream;
-      add(Buffer.from(`${number} 0 obj\n<< /Length ${data.length} >>\nstream\n`, 'latin1'));
+      add(Buffer.from(`${number} 0 obj\n<< ${entries}/Length ${data.length} >>\nstream\n`, 'latin1'));
       add(data);
       add(Buffer.from('\nendstream\nendobj\n', 'latin1'));
     } else {

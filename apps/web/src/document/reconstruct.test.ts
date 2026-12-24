@@ -154,7 +154,7 @@ describe('structure', () => {
 
   test('running headers and roman page numbers leave the text but stay in the ledger', () => {
     const pages = ['iv', 'v', 'vi'].map((number, pageIndex) => page([
-      run('The Long Ferry', 150, 40, { size: 8 }), ...column(60, 100), run(number, 195, 570, { size: 8 }),
+      run('The Long Ferry', 150, 40, { size: 6 }), ...column(60, 100), run(number, 195, 570, { size: 6 }),
     ], { pageIndex }));
     const document = expectComplete(pages);
     expect(document.coverage[1]!.excluded.map(({ text: value, reason }) => [value, reason]))
@@ -185,7 +185,7 @@ describe('recognized text', () => {
 
   test('words on a scanned page become prose with their confidence', () => {
     const runs = lines.flatMap((line, index) => words(line, 60, 100 + index * 14));
-    const document = expectComplete([page(runs, { graphics: scan, warnings: ['ocr-required'] })]);
+    const document = expectComplete([page(runs, { graphics: scan, unreadInk: [], warnings: ['ocr-required'] })]);
     expect(texts(document)).toEqual([lines.join(' ')]);
     expect(document.blocks[0]).toMatchObject({ type: 'paragraph', origin: 'ocr', confidence: 91 });
     expect(document.blocks[0]!.sources).toHaveLength(runs.length);
@@ -195,9 +195,28 @@ describe('recognized text', () => {
   test('a large silent area between recognized lines stays visible', () => {
     const runs = [...words(lines[0]!, 60, 60), ...words(lines[1]!, 60, 450)];
     const document = expectComplete([page(runs, { graphics: scan })]);
-    expect(texts(document)).toEqual([lines.join(' '), '[unknown] ']);
+    expect(texts(document)).toEqual([lines.join(' '), '[unknown] ', '[unknown] ']);
     expect(document.blocks[1]!.sources[0]!.bbox[1]).toBeLessThan(0.15);
     expect(document.blocks[1]!.sources[0]!.bbox[3]).toBeGreaterThan(0.7);
+    expect(document.blocks[2]!.sources[0]!.bbox[3]).toBeGreaterThan(0.99);
+  });
+
+  test('drawings found in the pixels are shown and blank margins are not', () => {
+    const runs = [...words(lines[0]!, 60, 260), ...words(lines[1]!, 60, 274)];
+    const unreadInk = [box(80, 60, 200, 160), box(100, 420, 300, 560)];
+    const document = expectComplete([page(runs, { graphics: scan, unreadInk })]);
+    expect(texts(document)).toEqual(['[figure] ', lines.join(' '), '[figure] ']);
+    expect(document.coverage[0]!.omittedGraphics).toEqual([{ bbox: [0, 0, 1, 1], reason: 'text-background' }]);
+  });
+
+  test('page numbers that OCR missed do not become a picture on every page', () => {
+    const pages = [0, 1, 2].map((pageIndex) => page(
+      lines.flatMap((line, index) => words(line, 60, 100 + index * 14)),
+      { pageIndex, graphics: scan, unreadInk: [box(190, 565, 205, 575)] },
+    ));
+    const document = expectComplete(pages);
+    expect(document.blocks.some(({ type }) => type === 'region')).toBe(false);
+    expect(document.coverage[0]!.omittedGraphics).toHaveLength(2);
   });
 
   test('unreliable words on a photograph stay in the picture', () => {
@@ -205,6 +224,151 @@ describe('recognized text', () => {
     expect(texts(document)).toEqual(['[page] xq rn vv']);
     expect(document.coverage[0]!.warnings).toEqual(['low-confidence-ocr']);
   });
+});
+
+describe('pictures', () => {
+  const photo: GraphicRegion = { kind: 'image', bbox: box(40, 80, 300, 200) };
+
+  test('a picture under visible text is shown and its text stays readable', () => {
+    const document = expectComplete([page(column(60, 120), { graphics: [photo] })]);
+    expect(texts(document)).toEqual(['[figure] ', prose.join(' ')]);
+  });
+
+  test('a scan with an invisible text layer is a background', () => {
+    const scan: GraphicRegion = { kind: 'image', bbox: [0, 0, 1, 1], hiddenText: true };
+    const document = expectComplete([page(column(60, 120), { graphics: [scan], unreadInk: [] })]);
+    expect(texts(document)).toEqual([prose.join(' ')]);
+    expect(document.coverage[0]!.omittedGraphics).toEqual([{ bbox: [0, 0, 1, 1], reason: 'text-background' }]);
+  });
+
+  const items = ['The gas is off', 'The door is shut', 'The lamp is lit'].map((value, index) => run(value, 80, 120 + index * 20));
+  const mark = (index: number, look: number): GraphicRegion => ({ kind: 'vector', bbox: box(62, 113 + index * 20, 69, 120 + index * 20), mark: look });
+
+  test('equal marks at line starts are bullets', () => {
+    const document = expectComplete([page(items, { graphics: [0, 1, 2].map((index) => mark(index, 0)) })]);
+    expect(document.blocks.map(({ type }) => type)).toEqual(['listItem', 'listItem', 'listItem']);
+    expect(document.coverage[0]!.omittedGraphics!.map(({ reason }) => reason)).toEqual(['bullet', 'bullet', 'bullet']);
+  });
+
+  test('marks that differ stay visible in front of their items', () => {
+    const document = expectComplete([page(items, { graphics: [mark(0, 0), mark(1, 1), mark(2, 0)] })]);
+    expect(document.blocks.map(({ type }) => type)).toEqual(['region', 'listItem', 'region', 'listItem', 'region', 'listItem']);
+  });
+
+  test('more pictures between words than the text can hold are reported', () => {
+    const rows = Array.from({ length: 10 }, (_, index) => [run('Press the key', 60, 100 + index * 14), run('to go on.', 140, 100 + index * 14)]);
+    const graphics = rows.map((_, index): GraphicRegion => ({ kind: 'vector', bbox: box(128, 93 + index * 14, 136, 100 + index * 14), mark: index }));
+    const { warnings, omittedGraphics } = expectComplete([page(rows.flat(), { graphics })]).coverage[0]!;
+    expect(warnings).toEqual(['graphics-omitted']);
+    expect(omittedGraphics).toHaveLength(10);
+  });
+});
+
+describe('meaning in small marks', () => {
+  test('raised, lowered and struck text become styles', () => {
+    const document = expectComplete([page([
+      run('The lamp holds 10', 60, 100), run('4', 145, 95, { size: 7, runWidth: 4 }), run(' grains of H', 149, 100, { runWidth: 60 }),
+      run('2', 209, 102, { size: 7, runWidth: 4 }), run('O and', 213, 100), run('may', 241, 100, { struck: true }), run('must stay.', 260, 100),
+    ])]);
+    const [block] = document.blocks;
+    if (block?.type !== 'paragraph') throw new Error('Expected a paragraph.');
+    expect(block.text).toBe('The lamp holds 104 grains of H2O and may must stay.');
+    expect(block.styles!.map(({ kind, start, end }) => [kind, block.text.slice(start, end)]))
+      .toEqual([['superscript', '4'], ['subscript', '2'], ['strike', 'may']]);
+  });
+
+  test('a fraction in a sentence stays a picture in its place', () => {
+    const document = expectComplete([page([
+      run('Add', 60, 100), run('3', 79, 95, { size: 7, runWidth: 4 }), run('4', 79, 104, { size: 7, runWidth: 4 }), run('cup of oil to the pan.', 88, 100),
+    ], { graphics: [{ kind: 'vector', bbox: box(78, 96.6, 84, 97.2) }] })]);
+    expect(texts(document)).toEqual(['Add', '[equation] 3\n4', 'cup of oil to the pan.']);
+  });
+});
+
+describe('reading order of short cells', () => {
+  test('terms are followed by their definitions', () => {
+    const terms = ['Adit', 'Bilge', 'Coping', 'Dormer'];
+    const meanings = ['A level passage into a mine,', 'cut from the side of the hill.'];
+    const runs = [...terms.map((term, index) => run(term, 60, 100 + index * 32)),
+      ...terms.flatMap((_, index) => meanings.map((line, at) => run(line, 160, 100 + index * 32 + at * 13)))];
+    expect(texts(expectComplete([page(runs)]))).toEqual(terms.flatMap((term) => [term, meanings.join(' ')]));
+  });
+});
+
+describe('titles and page numbers', () => {
+  const withTitle = (title: (index: number) => string, body: (index: number) => TextRun[], options: { size?: number } = {}) =>
+    [0, 1, 2, 3].map((pageIndex) => page([run(title(pageIndex), 60, 50, { size: 7, ...options }), ...body(pageIndex)], { pageIndex }));
+  const whole = () => column(60, 100);
+  const flowing = (index: number) => column(60, 100, index === 0 ? prose.slice(0, 2) : ['passengers it carried across the wide grey river to', ...prose.slice(0, 2)]);
+
+  test.each([
+    ['numbered questions', (index: number) => `Question ${index + 1}`],
+    ['roman numerals', (index: number) => ['I', 'II', 'III', 'IV'][index]!],
+    ['years', (index: number) => String(1914 + index)],
+    ['a repeated title', () => 'Exercises'],
+  ])('%s above texts of their own stay', (_, title) => {
+    const document = expectComplete(withTitle(title, whole));
+    expect(document.coverage.flatMap(({ excluded }) => excluded)).toEqual([]);
+  });
+
+  test('numbers above running text are page numbers', () => {
+    const document = expectComplete(withTitle((index) => String(index + 11), flowing));
+    expect(document.coverage.map(({ excluded }) => excluded.map(({ reason }) => reason))).toEqual(Array(4).fill(['page-number']));
+  });
+
+  test('numbers that do not follow the pages stay', () => {
+    const document = expectComplete(withTitle((index) => String([12, 40, 7, 19][index]), flowing));
+    expect(document.coverage.flatMap(({ excluded }) => excluded)).toEqual([]);
+  });
+
+  test('a page never loses its only line, and such lines are not joined', () => {
+    const document = expectComplete(withTitle(() => 'the same words', () => []));
+    expect(texts(document)).toEqual(Array(4).fill('the same words'));
+  });
+});
+
+describe('kinds of text', () => {
+  const type = (value: string, y: number, more: Partial<TextRun> = {}) => run(value, 60, y, { size: 7, runWidth: value.length * 3.4, ...more });
+
+  test('an initial does not start a list, and lettered points do', () => {
+    expect(expectComplete([page([type('M. Rossi came to the harbour.', 100), ...column(60, 130)])]).blocks[0]!.type).toBe('paragraph');
+    const points = [type('A. The first point.', 100), type('B. The second point.', 113), ...column(60, 140)];
+    expect(expectComplete([page(points)]).blocks.map((block) => block.type)).toEqual(['listItem', 'listItem', 'paragraph']);
+  });
+
+  test('a code sample keeps its lines as a picture', () => {
+    const code = ['def f(x):', '    if x > 3:', '        return x * 2'].map((line, index) =>
+      run(line.trim(), 60 + (line.length - line.trimStart().length) * 3, 160 + index * 10, { size: 7, monospaced: true }));
+    const document = expectComplete([page([...column(60, 100), ...code, ...column(60, 210)])]);
+    expect(texts(document)[1]).toBe('[unknown] def f(x):\nif x > 3:\nreturn x * 2');
+  });
+
+  test('Chinese lines join without a space', () => {
+    const document = expectComplete([page([run('这是一个很长的中文段落', 60, 100, { runWidth: 110 }), run('用来测试换行', 60, 114, { runWidth: 60 })])]);
+    expect(texts(document)).toEqual(['这是一个很长的中文段落用来测试换行']);
+  });
+
+  test('Arabic letter shapes become letters', () => {
+    expect(normalizeText('\uFEDF\uFED0\uFE94')).toBe('لغة');
+  });
+
+  test('unnamed characters and fragile scripts are reported', () => {
+    for (const value of ['The sum is \u0000 today', 'नमस्ते दुनिया']) {
+      expect(expectComplete([page([run(value, 60, 100)])]).coverage[0]!.warnings).toEqual(['possible-garbled-text']);
+    }
+  });
+
+  test('a single sideways word follows the rotation of its page', () => {
+    const sideways: TextRun = { text: 'Plates', origin: 'digital', fontSize: 10 / height, bbox: box(100, 200, 110, 230) };
+    const document = expectComplete([page([sideways], { rotation: 90 })]);
+    expect(texts(document)).toEqual(['Plates']);
+    expect(document.coverage[0]!.warnings).toEqual([]);
+  });
+});
+
+test('a damaged page without content is shown as it is', () => {
+  const document = expectComplete([page([], { warnings: ['page-damaged'] }), page([], { pageIndex: 1 })]);
+  expect(texts(document)).toEqual(['[page] ']);
 });
 
 test('arbitrary placements never lose a run', () => {
@@ -235,6 +399,10 @@ test('arbitrary placements never lose a run', () => {
 describe('text rules', () => {
   test('ligatures, spaces and invisible characters', () => {
     expect(normalizeText('of\uFB01ce\u00A0\u2003 \uFB02oor co\u00ADoperate\u200B')).toBe('office floor cooperate');
+  });
+
+  test('single letters say nothing about a missing character map', () => {
+    expect(looksGarbled('q w z x k j v b f g h m p u y c d l '.repeat(30))).toBe(false);
   });
 
   test('garbled text is told apart from prose', () => {

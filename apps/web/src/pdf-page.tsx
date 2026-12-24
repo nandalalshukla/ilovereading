@@ -52,7 +52,7 @@ export function PdfPage({
       render = page.render({
         canvas,
         viewport,
-        annotationMode: AnnotationMode.DISABLE,
+        annotationMode: AnnotationMode.ENABLE,
       });
       await render.promise;
       if (signal.aborted) return;

@@ -49,6 +49,17 @@ test('explains a word without an entry apart from a missing dictionary', async (
   await expect(headword(page, '“because” is a grammar word')).toBeVisible();
 });
 
+test('says there is no word when the input has no letters', async ({ page }) => {
+  await open(page);
+  for (const input of ['😀', '“…”', '?!']) {
+    await lookUp(page, input);
+    await expect(headword(page, 'There is no word to look up')).toBeVisible();
+    await expect(page.getByText('No entry for')).toHaveCount(0);
+    await lookUp(page, 'tree');
+    await expect(headword(page, 'tree')).toBeVisible();
+  }
+});
+
 test('reports a missing pack and recovers on retry', async ({ page }) => {
   await page.route('**/dictionary/en/**', (route) => route.fulfill({ status: 404, body: 'Not found' }));
   await open(page);
@@ -78,6 +89,29 @@ test('shows nothing from a damaged shard', async ({ page }) => {
   await lookUp(page, 'tree');
   await expect(headword(page, 'The dictionary files are damaged')).toBeVisible();
   await expect(page.getByText('forged definition')).toHaveCount(0);
+
+  await page.unroute(shards);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(headword(page, 'tree')).toBeVisible();
+});
+
+test('does not get the same damaged copy from the browser cache when trying again', async ({ page }) => {
+  let requests = 0;
+  // Kept for a year by the browser, as the content hash in the address allows.
+  await page.route(shards, async (route) => {
+    requests += 1;
+    if (requests > 1) return route.continue();
+    return route.fulfill({
+      body: 'damaged', contentType: 'application/octet-stream',
+      headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+    });
+  });
+  await open(page);
+  await lookUp(page, 'tree');
+  await expect(headword(page, 'The dictionary files are damaged')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(headword(page, 'tree')).toBeVisible();
+  expect(requests).toBe(2);
 });
 
 test('requests only its own pack files and never sends the word', async ({ page, baseURL }) => {

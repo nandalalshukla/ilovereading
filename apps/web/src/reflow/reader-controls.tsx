@@ -1,5 +1,6 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { ActionButton } from '../action-button';
 import { leadings, sizes } from './settings';
 import type { ReaderSettings } from './settings';
 
@@ -28,10 +29,11 @@ function Choice<Value extends string | number>({ label, value, options, onChange
   );
 }
 
-export function TextSettings({ settings, onChange, prefersReducedMotion, roomForTwo }: {
+export function TextSettings({ settings, onChange, prefersReducedMotion, hasForcedColors, roomForTwo }: {
   settings: ReaderSettings;
   onChange: (settings: ReaderSettings) => void;
   prefersReducedMotion: boolean;
+  hasForcedColors: boolean;
   roomForTwo: boolean;
 }) {
   const step = sizes.findIndex((size) => size === settings.size);
@@ -43,9 +45,9 @@ export function TextSettings({ settings, onChange, prefersReducedMotion, roomFor
     <>
       <div className="reflow-size" role="group" aria-label="Text size">
         <span>Text size</span>
-        <button type="button" aria-label="Smaller text" disabled={step <= 0} onClick={() => resize(-1)}>A−</button>
+        <ActionButton aria-label="Smaller text" disabled={step <= 0} onClick={() => resize(-1)}>A−</ActionButton>
         <output aria-live="polite">{settings.size}</output>
-        <button type="button" aria-label="Larger text" disabled={step >= sizes.length - 1} onClick={() => resize(1)}>A+</button>
+        <ActionButton aria-label="Larger text" disabled={step >= sizes.length - 1} onClick={() => resize(1)}>A+</ActionButton>
       </div>
       <Choice
         label="Font" value={settings.family}
@@ -61,6 +63,7 @@ export function TextSettings({ settings, onChange, prefersReducedMotion, roomFor
         options={[{ value: 'light', label: 'Light' }, { value: 'sepia', label: 'Sepia' }, { value: 'dark', label: 'Dark' }]}
         onChange={(tone) => onChange({ ...settings, tone })}
       />
+      {hasForcedColors && <p className="reflow-hint">Your device sets its own high-contrast colours, so the paper does not change.</p>}
       <Choice
         label="Layout" value={settings.layout}
         options={[
@@ -82,13 +85,26 @@ export function TextSettings({ settings, onChange, prefersReducedMotion, roomFor
 
 export function Panel({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   const id = useId();
+  const panel = useRef<HTMLElement>(null);
+  const end = useRef<HTMLSpanElement>(null);
+  const [hasMore, setHasMore] = useState(false);
+
+  useEffect(() => {
+    if (!end.current) return;
+    const observer = new IntersectionObserver(([entry]) => setHasMore(entry?.isIntersecting === false), { root: panel.current });
+    observer.observe(end.current);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <section className="reflow-panel" aria-labelledby={id}>
+    <section ref={panel} className="reflow-panel" aria-labelledby={id}>
       <header>
         <h4 id={id}>{title}</h4>
         <button type="button" className="reflow-link" onClick={onClose}>Close</button>
       </header>
       {children}
+      <span ref={end} className="reflow-panel-end" />
+      {hasMore && <span className="reflow-panel-more" aria-hidden="true">More below ↓</span>}
     </section>
   );
 }

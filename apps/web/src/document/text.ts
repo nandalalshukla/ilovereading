@@ -4,15 +4,55 @@ const ligatures: Record<string, string> = {
   '\uFB00': 'ff', '\uFB01': 'fi', '\uFB02': 'fl', '\uFB03': 'ffi', '\uFB04': 'ffl', '\uFB05': 'st', '\uFB06': 'st',
 };
 
+/** Radical signs that some fonts report for whole characters. Unicode's NFKC covers only the other block. */
+const radicals: Record<string, string> = {
+  '\u2EA0': '民', '\u2EC4': '西', '\u2ED1': '長', '\u2ED8': '青', '\u2EDD': '食', '\u2EE4': '鬼', '\u2EE9': '黄',
+  '\u2EEB': '斉', '\u2EED': '歯', '\u2EEF': '竜', '\u2EF2': '亀',
+};
+
 /** Same words, plain characters: ligatures expanded, invisible characters gone, one space between words. */
 export function normalizeText(text: string) {
   return text
     .replace(/[\uFB00-\uFB06]/g, (character) => ligatures[character] ?? character)
+    .replace(/[\u2E80-\u2EF3]/g, (character) => radicals[character] ?? character)
+    // Arabic letters in their joined shapes and Chinese radical signs are the same letters.
+    .replace(/[\u2F00-\u2FD5\uFB50-\uFDFB\uFE70-\uFEFC]+/g, (characters) => characters.normalize('NFKC'))
+    // Word processors take their bullet from the Symbol font.
+    .replace(/\uF0B7/g, '•')
     // A soft hyphen matters only where a line broke.
     .replace(/\u00AD(?=\s*\S)/g, '')
     .replace(/[\u200B\u2060\uFEFF]/g, '')
-    .replace(/[\s\p{Cc}]+/gu, ' ')
+    // The font names no character for these glyphs. Leaving them out would hide the gap.
+    .replace(/(?:(?![\t\n\v\f\r\u0085])\p{Cc})+/gu, '\uFFFD')
+    .replace(/\s+/g, ' ')
     .normalize('NFC');
+}
+
+/** Characters the font could not name, shown as a replacement mark or a private symbol. */
+export const hasUnknownCharacters = (text: string) => /\uFFFD|\p{Co}/u.test(text);
+
+/** Letters of these scripts are drawn in another order or shape than they are written, and fonts often mix them up. */
+export const hasFragileScript = (text: string) =>
+  /[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u.test(text);
+
+const endsWithoutSpace = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\u3000-\u303F\u30FC\uFF00-\uFF65]\p{M}*$/u;
+const startsWithoutSpace = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\u3000-\u303F\u30FC\uFF00-\uFF65]/u;
+
+/** Scripts written without spaces between words, so a line break adds none. */
+export const joinsWithoutSpace = (before: string, after: string) => endsWithoutSpace.test(before) && startsWithoutSpace.test(after);
+
+/** Joins lines of text for comparison and headings. */
+export const joinLines = (lines: readonly string[]) =>
+  lines.reduce((text, line) => text + (text && !joinsWithoutSpace(text, line) ? ' ' : '') + line, '');
+
+/** A bullet or a number that stands in front of a list item. */
+export const listMarker = /^(?:[•◦▪▸‣●○■□–—*·-]|\(?(?:\d{1,3}|\p{L}|[ivx]{1,5})[.)]|\[\d{1,3}\])$/iu;
+
+const monospaced = /mono|courier|consol|menlo|monaco|typewriter|lettergothic|lucidacons|sourcecode|inconsolata|^cmtt|^cmsltt|ocr-?[ab]/i;
+
+/** Every word on the line is set in a typewriter face, as in a code sample. */
+export function isMonospaced({ segments }: { segments: readonly { pieces: readonly { run: { fontName?: string; monospaced?: true } }[] }[] }) {
+  return segments.every(({ pieces }) => pieces.every(({ run }) => run.monospaced || monospaced.test((run.fontName ?? '').replace(/\s/g, ''))));
 }
 
 export function isRightToLeft(text: string) {
@@ -20,6 +60,8 @@ export function isRightToLeft(text: string) {
   const ltr = text.match(/[A-Za-z\u00C0-\u024F\u0370-\u052F]/g)?.length ?? 0;
   return rtl > ltr;
 }
+
+export const endsSentence = (text: string) => /[.!?:;…。！？؟]["'”’)\]]*$/.test(text);
 
 const commonWords = new Set((
   'a about above across after again against air all alone along already also always among an and another any anybody anyone ' +

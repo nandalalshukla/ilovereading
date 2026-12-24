@@ -46,6 +46,8 @@ export function createPackReader({
 }: PackReaderOptions) {
   let manifest: Promise<PackManifest> | undefined;
   const shards = new Map<string, Promise<string>>();
+  /** Files whose last copy was damaged. Any cache on the way may still hold that copy. */
+  const damaged = new Set<string>();
 
   async function load(file: string, expected: string) {
     let response: Response;
@@ -53,7 +55,7 @@ export function createPackReader({
     try {
       response = await fetchFile(`${baseUrl}${file}`, {
         // Shard names carry their hash. The manifest name is fixed, so revalidate it.
-        cache: file === 'manifest.json' ? 'no-cache' : 'default',
+        cache: damaged.has(file) ? 'reload' : file === 'manifest.json' ? 'no-cache' : 'default',
         credentials: 'same-origin',
         mode: 'same-origin',
         redirect: 'error',
@@ -67,7 +69,11 @@ export function createPackReader({
     } catch (error) {
       throw error instanceof PackMissingError ? error : new PackMissingError(file, 'unreachable');
     }
-    if (await sha256(bytes) !== expected) throw new PackDamagedError(file);
+    if (await sha256(bytes) !== expected) {
+      damaged.add(file);
+      throw new PackDamagedError(file);
+    }
+    damaged.delete(file);
     return bytes;
   }
 

@@ -69,6 +69,6 @@ export async function recoverStorage(): Promise<Recovery> {
 
 /** The record goes first: a crash in between leaves an orphan file, not a broken book. */
 export async function deleteBook(book: StoredBook) {
-  await deleteBookRecord(book.id);
-  await stores[book.store].remove(book.fileId).catch(() => undefined);
+  const { store, fileId } = await deleteBookRecord(book.id) ?? book;
+  await stores[store].remove(fileId).catch(() => undefined);
 }

@@ -76,7 +76,8 @@ function directionOf(run: TextRun, page: SourcePage): Direction {
   const width = (run.bbox[2] - run.bbox[0]) * page.width;
   const height = (run.bbox[3] - run.bbox[1]) * page.height;
   if (run.origin === 'digital' && Math.min(width, height) > run.fontSize * page.height * 1.9) return 'neither';
-  if (height > width * 1.5) return 'along';
+  // A narrow upright word, such as a letter with stacked accents, is no taller than its type.
+  if (height > width * 1.5) return run.origin === 'digital' && height < run.fontSize * page.height * 1.45 ? 'unclear' : 'along';
   // A short word such as "the" is nearly square whichever way it lies.
   return width > height * 1.2 ? 'across' : 'unclear';
 }
@@ -84,8 +85,9 @@ function directionOf(run: TextRun, page: SourcePage): Direction {
 export type Orientation = { turns: Turns; certain: boolean; offAxis: Set<TextRun> };
 
 /**
- * SourcePage has no rotation field, so the reading direction comes from the shape
- * of the runs and the direction in which consecutive runs advance.
+ * The reading direction comes from the shape of the runs and the direction in which
+ * consecutive runs advance. The page's own rotation decides only where they are silent,
+ * because scanners and printers often set it wrongly.
  */
 export function findOrientation(page: SourcePage): Orientation {
   const weight: Record<Direction, number> = { across: 0, along: 0, neither: 0, unclear: 0 };
@@ -124,8 +126,14 @@ export function findOrientation(page: SourcePage): Orientation {
       else backward += 0.5;
     }
   }
+  const declared = (page.rotation ?? 0) / 90 as Turns;
+  const shapeless = weight.along + weight.across === 0;
+  if (forward === 0 && backward === 0 && declared > 0 && (shapeless || (declared % 2 === 1) === sideways)) {
+    return { turns: declared, certain: true, offAxis };
+  }
   const reversed = backward > forward * 2 && backward >= (sideways ? 1 : 2);
   if (!sideways) return { turns: reversed ? 2 : 0, certain: true, offAxis };
   const certain = Math.max(forward, backward) >= 1 && (reversed || forward > backward * 2);
+  if (!certain && declared % 2 === 1) return { turns: declared, certain: true, offAxis };
   return { turns: reversed ? 3 : 1, certain, offAxis };
 }

@@ -10,7 +10,7 @@ import { stores } from './stores';
 export const copyChunkBytes = 4 * 1024 * 1024;
 const safetyMarginBytes = 16 * 1024 * 1024;
 
-export type ImportProgress = { phase: 'copying' | 'checking'; bytes: number; total: number };
+export type ImportProgress = { phase: 'copying' | 'checking' | 'comparing'; bytes: number; total: number };
 export type ImportOutcome = {
   outcome: Publication['outcome'];
   book: StoredBook;
@@ -60,17 +60,38 @@ export async function assertSpace(size: number) {
   if (quota !== undefined && size + safetyMarginBytes > quota - (usage ?? 0)) throw new StorageError('quota');
 }
 
-async function isIntact(book: StoredBook) {
+/** Compares every stored byte with the fingerprint taken at import. */
+export async function matchesFingerprint(book: StoredBook, { signal, onProgress }: Options, phase: ImportProgress['phase']) {
+  const store = stores[book.store];
+  const { fileId, size, sha256 } = book;
+  const file = await store.stat(fileId);
+  if (file?.size !== size) return false;
+  return await hashChunks(
+    size,
+    (begin, end) => store.read(fileId, begin, end),
+    (_, end) => onProgress({ phase, bytes: end, total: size }),
+    signal,
+  ) === sha256;
+}
+
+/** Any failure to read the old copy counts as damage, because an intact one is at hand to replace it. */
+async function isIntact(book: StoredBook, options: Options) {
   if (book.damaged) return false;
-  const file = await stores[book.store].stat(book.fileId).catch(() => undefined);
-  return file?.size === book.size;
+  try {
+    return await matchesFingerprint(book, options, 'comparing');
+  } catch (error) {
+    if (options.signal.aborted) throw error;
+    return false;
+  }
 }
 
 /** Publishes a verified copy. Recovery uses this too when an import died just before its last step. */
-export async function finishImport(entry: VerifiedImport): Promise<Publication> {
+export async function finishImport(entry: VerifiedImport, options: Options = {
+  signal: new AbortController().signal, onProgress: () => undefined,
+}): Promise<Publication> {
+  await stores[entry.store].commit(entry.id);
   const existing = await findBookByHash(entry.sha256);
-  const brokenFileId = existing && !(await isIntact(existing)) ? existing.fileId : null;
-  if (!existing || brokenFileId) await stores[entry.store].commit(entry.id);
+  const brokenFileId = existing && !await isIntact(existing, options) ? existing.fileId : null;
   const publication = await publishImport(entry, brokenFileId);
   if (publication.unusedFileId) {
     // The result is already durable. Recovery removes the file later if this fails.
@@ -125,7 +146,7 @@ export async function importFile(
 
       const verified: VerifiedImport = { ...entry, state: 'verified', sha256: sourceHash, updatedAt: Date.now() };
       await putImport(verified);
-      const { outcome, book } = await finishImport(verified);
+      const { outcome, book } = await finishImport(verified, { signal, onProgress });
       return { outcome, book, copyMs: copied - started, checkMs: checked - copied };
     } catch (error) {
       await staged?.close().catch(() => undefined);

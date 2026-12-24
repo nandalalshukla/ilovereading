@@ -1,9 +1,11 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FileStore } from './file-store';
 import type { StoredBook } from './journal';
 
-const { getDocument, onDataRange, book, store } = vi.hoisted(() => ({
-  getDocument: vi.fn<(options: Record<string, unknown>) => object>(() => ({})),
+const { getDocument, onDataRange, terminate, setProblem, book, store } = vi.hoisted(() => ({
+  getDocument: vi.fn<(options: Record<string, unknown>) => object>(),
+  terminate: vi.fn(),
+  setProblem: vi.fn(async () => undefined),
   onDataRange: vi.fn(),
   book: { fileId: 'file', store: 'opfs', size: 100 },
   store: { stat: vi.fn<FileStore['stat']>(), read: vi.fn<FileStore['read']>() },
@@ -11,13 +13,14 @@ const { getDocument, onDataRange, book, store } = vi.hoisted(() => ({
 vi.mock('pdfjs-dist', () => ({
   getDocument,
   GlobalWorkerOptions: {},
+  PDFWorker: class { promise = Promise.resolve(); destroy = terminate; },
   PDFDataRangeTransport: class { onDataRange = onDataRange; },
 }));
-vi.mock('./journal', () => ({ getBook: async () => book as StoredBook, setPageCount: vi.fn() }));
+vi.mock('./journal', () => ({ getBook: async () => book as StoredBook, setPageCount: vi.fn(), setProblem }));
 vi.mock('./stores', () => ({ stores: { opfs: store } }));
 
 import { openPdf } from '../pdf-source';
-import { openStoredPdf } from './open-stored-pdf';
+import { countPages, openStoredPdf } from './open-stored-pdf';
 
 type Transport = { requestDataRange(begin: number, end: number): void; abort(): void };
 
@@ -29,7 +32,12 @@ async function transport(options?: Parameters<typeof openStoredPdf>[1]) {
 beforeEach(() => {
   vi.clearAllMocks();
   store.stat.mockResolvedValue({ size: 100 });
+  const never = new Promise<never>(() => undefined);
+  // PDF.js behaves like this while its worker searches a damaged file.
+  getDocument.mockReturnValue({ promise: never, destroy: () => never });
 });
+
+afterEach(() => vi.useRealTimers());
 
 it('uses the same security options as openPdf and never fetches the whole file', async () => {
   openPdf(new Uint8Array(1));
@@ -62,4 +70,35 @@ it('passes on read failures and ignores results after closing', async () => {
   range.requestDataRange(0, 64);
   await Promise.resolve();
   expect(onDataRange).toHaveBeenCalledTimes(1);
+});
+
+it('does not blame the PDF when the stored file cannot be read', async () => {
+  store.read.mockRejectedValueOnce(new DOMException('', 'NotReadableError'));
+  const counting = expect(countPages('book', new AbortController().signal)).rejects.toMatchObject({ code: 'io' });
+  await vi.waitFor(() => expect(getDocument).toHaveBeenCalled());
+  (getDocument.mock.lastCall?.[0].range as Transport).requestDataRange(0, 64);
+  await counting;
+  expect(setProblem).not.toHaveBeenCalled();
+});
+
+it('stops counting at once when cancelled, and ends a worker that does not answer', async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const counting = expect(countPages('book', controller.signal)).rejects.toMatchObject({ code: 'cancelled' });
+  await vi.waitFor(() => expect(getDocument).toHaveBeenCalled());
+  controller.abort();
+  await counting;
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(terminate).toHaveBeenCalledOnce();
+  expect(setProblem).not.toHaveBeenCalled();
+});
+
+it('gives up counting after a time limit and remembers why', async () => {
+  vi.useFakeTimers();
+  const counting = expect(countPages('book', new AbortController().signal)).rejects.toMatchObject({ code: 'slow' });
+  await vi.advanceTimersByTimeAsync(30_000);
+  await counting;
+  expect(setProblem).toHaveBeenCalledExactlyOnceWith('book', 'file', 'slow');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(terminate).toHaveBeenCalledOnce();
 });

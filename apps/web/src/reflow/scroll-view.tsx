@@ -1,4 +1,4 @@
-import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
 import type { BookLayout } from './layout-document';
 import { pageAt } from './paginate';
@@ -38,6 +38,7 @@ export function ScrollView({ layout, place, onPlace, renderPage, ref }: {
   const startChunk = pageAt(pages, start.blockIndex, start.offset);
   const [shown, setShown] = useState({ first: startChunk - overscan, last: startChunk + overscan + 1 });
   const settledTop = useRef<number | null>(null);
+  const lastTop = useRef(0);
 
   useImperativeHandle(ref, () => ({
     scrollByScreen(direction) {
@@ -45,8 +46,7 @@ export function ScrollView({ layout, place, onPlace, renderPage, ref }: {
       element?.scrollBy({ top: direction * element.clientHeight * 0.88 });
     },
     scrollByLine(direction) {
-      const { size, leading } = layout.settings;
-      scroller.current?.scrollBy({ top: direction * size * leading * 2 });
+      scroller.current?.scrollBy({ top: direction * geometry.line * 2 });
     },
     scrollToEnd(end) {
       const element = scroller.current;
@@ -63,7 +63,22 @@ export function ScrollView({ layout, place, onPlace, renderPage, ref }: {
     if (start.offset > 0) top += lineTop(block, start.offset);
     element.scrollTop = isFirst ? 0 : top - geometry.marginTop / 2;
     settledTop.current = element.scrollTop;
+    lastTop.current = element.scrollTop;
   }, [start, geometry]);
+
+  // Some browsers forget how far a hidden element was scrolled.
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    let wasHidden = false;
+    const observer = new ResizeObserver(() => {
+      const isHidden = element.clientHeight === 0;
+      if (wasHidden && !isHidden) element.scrollTop = lastTop.current;
+      wasHidden = isHidden;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   function report(element: HTMLElement) {
     // Restoring the position also fires a scroll event, and must not redefine the position.
@@ -93,6 +108,8 @@ export function ScrollView({ layout, place, onPlace, renderPage, ref }: {
       ref={scroller} className="reflow-scroller" tabIndex={-1}
       onScroll={(event) => {
         const element = event.currentTarget;
+        if (element.clientHeight === 0) return;
+        lastTop.current = element.scrollTop;
         const top = element.scrollTop - geometry.marginTop;
         const first = chunkAt(offsets, top) - overscan;
         const last = chunkAt(offsets, top + element.clientHeight) + overscan;

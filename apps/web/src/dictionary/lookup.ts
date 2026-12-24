@@ -31,6 +31,8 @@ export interface DictionaryEntry {
 export type LookupResult =
   | { status: 'found'; word: string; entries: DictionaryEntry[]; functionWord: boolean }
   | { status: 'no-entry'; word: string; functionWord: boolean }
+  /** The input has no letters or digits, such as an emoji. */
+  | { status: 'no-word'; word: '' }
   | { status: 'pack-missing'; word: string; reason: MissingReason }
   | { status: 'pack-damaged'; word: string; file: string };
 
@@ -109,10 +111,11 @@ export function createDictionary(reader: PackReader) {
   async function lookup(input: string): Promise<LookupResult> {
     const word = cleanWord(input);
     const key = dictionaryKey(input);
+    if (!word || !key) return { status: 'no-word', word: '' };
     try {
       // Reading the manifest first keeps "no entry" from hiding a missing pack.
       await reader.readManifest();
-      if (!key || key.length > maxKeyLength) return { status: 'no-entry', word, functionWord: false };
+      if (key.length > maxKeyLength) return { status: 'no-entry', word, functionWord: false };
 
       const clitic = withoutClitic(key);
       const attempts: [key: string, via: Via][] = [

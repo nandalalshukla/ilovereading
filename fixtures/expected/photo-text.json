@@ -1,0 +1,30 @@
+{
+  "fixture": "photo-text.pdf",
+  "pages": 1,
+  "excluded": [],
+  "warnings": {},
+  "blocks": [
+    {
+      "type": "region",
+      "kind": "figure",
+      "pageIndex": 0,
+      "bbox": [
+        0.1,
+        0.1111,
+        0.9,
+        0.5185
+      ],
+      "contains": []
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "The harbour lies open to the north, and in winter the ice reaches the first of the wooden piers. Boats are drawn up on the shingle until March, when the days grow longer."
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "The photograph was taken from the lighthouse."
+    }
+  ]
+}

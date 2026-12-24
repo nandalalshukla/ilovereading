@@ -29,7 +29,7 @@ export function PdfInspector() {
   return (
     <section aria-labelledby="inspect-pdf">
       <h2 id="inspect-pdf">Inspect a PDF</h2>
-      <p>Open a PDF from this device or try a synthetic sample. The lab processes selected files in your browser.</p>
+      <p>Look at the pages of a PDF next to the text found on them. Files are read in this browser and never uploaded.</p>
       <div className="controls">
         <label>
           Local PDF
@@ -40,7 +40,7 @@ export function PdfInspector() {
         ))}
       </div>
       {selection && (
-        <Suspense fallback={<p role="status">Loading PDF engine…</p>}>
+        <Suspense fallback={<p role="status">Opening PDF…</p>}>
           <OpenedPdf key={selection.version} source={selection.source} />
         </Suspense>
       )}

@@ -51,7 +51,7 @@ describe('pack states', () => {
     });
     expect(await lookup('trxe')).toEqual({ status: 'no-entry', word: 'trxe', functionWord: false });
     expect(await lookup('because')).toEqual({ status: 'no-entry', word: 'because', functionWord: true });
-    expect(await lookup('?!')).toMatchObject({ status: 'no-entry' });
+    for (const input of ['?!', '😀', '\u200b']) expect(await lookup(input)).toEqual({ status: 'no-word', word: '' });
   });
 
   it('reports a missing manifest, a missing shard and an unreachable host', async () => {
@@ -102,6 +102,18 @@ describe('pack states', () => {
       expect(await lookup(word)).toMatchObject({ status: 'pack-damaged' });
     }
   });
+});
+
+it('asks for a fresh copy after a damaged one, past any cache', async () => {
+  const pack = tinyPack();
+  const intact = pack.files.get('shards/2.bin')!;
+  pack.files.set('shards/2.bin', new Uint8Array([1, 2, 3]));
+  const { lookup, fetchFile } = open(pack);
+  expect(await lookup('tree')).toMatchObject({ status: 'pack-damaged' });
+  pack.files.set('shards/2.bin', intact);
+  expect(await lookup('tree')).toMatchObject({ status: 'found' });
+  expect(fetchFile.mock.calls.filter(([url]) => url === '/pack/shards/2.bin').map(([, init]) => init?.cache))
+    .toEqual(['default', 'reload']);
 });
 
 describe('shard cache', () => {

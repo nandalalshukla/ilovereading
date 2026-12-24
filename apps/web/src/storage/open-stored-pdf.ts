@@ -1,17 +1,29 @@
-import { getDocument, PDFDataRangeTransport } from 'pdfjs-dist';
-import type { PDFDocumentLoadingTask } from 'pdfjs-dist';
+import { getDocument, PDFDataRangeTransport, PDFWorker } from 'pdfjs-dist';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 // Loaded for its side effect too: it points PDF.js at the same-origin worker.
 import '../pdf-source';
 import { StorageError, toStorageError } from './errors';
 import type { FileStore } from './file-store';
-import { getBook, setPageCount } from './journal';
+import { getBook, setPageCount, setProblem } from './journal';
 import { stores } from './stores';
 
 type Options = {
-  /** The stored file stopped being readable while open. The caller should destroy the task. */
+  /** The stored file stopped being readable while open. The caller should close it. */
   onReadError?: (error: StorageError) => void;
   onBytesRead?: (bytes: number) => void;
 };
+
+export type StoredPdf = {
+  fileId: string;
+  /** Rejects as cancelled when the file is closed first, and with the storage failure when it cannot be read. */
+  promise: Promise<PDFDocumentProxy>;
+  close: () => void;
+};
+
+/** How long PDF.js may take to clean up before its worker is stopped anyway. */
+const closeGraceMs = 1000;
+/** Counting reads only the page tree, but a damaged file makes PDF.js search every byte. */
+const countLimitMs = 30_000;
 
 class StoreTransport extends PDFDataRangeTransport {
   readonly #store: FileStore;
@@ -50,17 +62,36 @@ class StoreTransport extends PDFDataRangeTransport {
 
 /**
  * Opens a stored book by reading only the byte ranges PDF.js asks for.
- * Resolves to the loading task once the stored file has been found and its size checked.
+ * Resolves once the stored file has been found and its size checked.
  */
-export async function openStoredPdf(id: string, options: Options = {}): Promise<PDFDocumentLoadingTask> {
+export async function openStoredPdf(id: string, options: Options = {}): Promise<StoredPdf> {
   const book = await getBook(id);
   if (!book) throw new StorageError('missing');
   const store = stores[book.store];
   const file = await store.stat(book.fileId);
   if (!file) throw new StorageError('missing');
   if (file.size !== book.size) throw new StorageError('damaged');
-  return getDocument({
-    range: new StoreTransport(store, book.fileId, book.size, options),
+
+  // PDF.js asks its worker to stop. One that is busy searching a damaged file does not
+  // listen, so the worker is ours to terminate.
+  const worker = new PDFWorker();
+  try {
+    await worker.promise;
+  } catch (cause) {
+    throw new StorageError('io', { cause });
+  }
+  let rejectOpening: (reason: StorageError) => void = () => undefined;
+  const stopped = new Promise<never>((_, reject) => { rejectOpening = reject; });
+  const task = getDocument({
+    worker,
+    range: new StoreTransport(store, book.fileId, book.size, {
+      ...options,
+      onReadError(error) {
+        options.onReadError?.(error);
+        // PDF.js would call the file invalid.
+        rejectOpening(error);
+      },
+    }),
     // Without both of these PDF.js goes on to fetch the entire file in the background.
     disableAutoFetch: true,
     disableStream: true,
@@ -70,17 +101,52 @@ export async function openStoredPdf(id: string, options: Options = {}): Promise<
     stopAtErrors: true,
     maxImageSize: 16_000_000,
   });
+  let isClosed = false;
+  const promise = Promise.race([task.promise, stopped]);
+  promise.catch(() => undefined);
+  return {
+    fileId: book.fileId,
+    promise,
+    close() {
+      if (isClosed) return;
+      isClosed = true;
+      rejectOpening(new StorageError('cancelled'));
+      const stop = () => {
+        globalThis.clearTimeout(timer);
+        worker.destroy();
+      };
+      const timer = globalThis.setTimeout(stop, closeGraceMs);
+      task.destroy().then(stop, stop);
+    },
+  };
 }
 
-export async function countPages(id: string): Promise<number> {
-  const task = await openStoredPdf(id);
+/** Keeps the reason on the book, so that its row explains it after a reload too. */
+export async function recordProblem(id: string, fileId: string, { code }: StorageError) {
+  if (code === 'password' || code === 'unreadable-pdf' || code === 'slow') {
+    await setProblem(id, fileId, code).catch(() => undefined);
+  }
+}
+
+export async function countPages(id: string, signal: AbortSignal): Promise<void> {
+  let isSlow = false;
+  const pdf = await openStoredPdf(id);
+  const timer = globalThis.setTimeout(() => {
+    isSlow = true;
+    pdf.close();
+  }, countLimitMs);
+  signal.addEventListener('abort', pdf.close, { once: true });
   try {
-    const { numPages } = await task.promise;
+    if (signal.aborted) throw new StorageError('cancelled');
+    const { numPages } = await pdf.promise;
     await setPageCount(id, numPages);
-    return numPages;
-  } catch (error) {
-    throw toStorageError(error, 'unreadable-pdf');
+  } catch (cause) {
+    const error = isSlow ? new StorageError('slow') : toStorageError(cause, 'unreadable-pdf');
+    await recordProblem(id, pdf.fileId, error);
+    throw error;
   } finally {
-    await task.destroy().catch(() => undefined);
+    globalThis.clearTimeout(timer);
+    signal.removeEventListener('abort', pdf.close);
+    pdf.close();
   }
 }

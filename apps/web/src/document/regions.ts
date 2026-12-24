@@ -1,22 +1,29 @@
-import type { GraphicRegion } from './model.ts';
+import type { GraphicRegion, NormBox, PageCoverage } from './model.ts';
 import {
-  areaOf, heightOf, median, middleOf, overlap, overlapArea, union, unionAll, widthOf,
+  areaOf, centerInside, heightOf, median, middleOf, overlap, overlapArea, union, unionAll, widthOf,
 } from './geometry.ts';
 import type { Box, Frame } from './geometry.ts';
 import {
-  isProse, isTabular, isThinRule, joinRegions, segmentText, takeInside, toRows, toSegments,
+  isProse, isTabular, isThinRule, joinRegions, piecesText, segmentText, takeInside, toRows, toSegments,
 } from './layout.ts';
 import type { Piece, Region, Row } from './layout.ts';
+import { isMonospaced, listMarker } from './text.ts';
 
 export const captionStart = /^(?:figure|fig\.|table|chart|plate|scheme|diagram|listing|exhibit)\s*(?:\d+|[ivx]+\b)/i;
 
 const axisLabel = /^[\d.,%+\-–−×°$€£\s]+\p{L}{0,3}$/u;
 
+export type OmittedReason = NonNullable<PageCoverage['omittedGraphics']>[number]['reason'];
+export type Omitted = { box: Box; reason: OmittedReason };
+
 export type FoundRegions = {
   regions: Region[];
+  /** Pictures with prose printed on them. The prose is read as text, so they hold no pieces. */
+  backdrops: Region[];
   pieces: Piece[];
-  /** Bullets and check boxes drawn in front of a line. */
+  /** Bullets drawn in front of a line. */
   marks: Box[];
+  omitted: Omitted[];
   /** The drawing cannot be told apart from the text on top of it. */
   wholePage: boolean;
 };
@@ -30,28 +37,34 @@ function averageConfidence(pieces: readonly Piece[]) {
   return values.length > 0 ? values.reduce((total, value) => total + value, 0) / values.length : null;
 }
 
-/** A photographed or scanned page whose recognized words are the content. */
-function isScannedText(image: Box, pieces: readonly Piece[], pageArea: number) {
+/** A picture of text whose words are already known, from OCR or from an invisible text layer. */
+function isScannedText(image: Box, hiddenText: boolean, inkIsKnown: boolean, pieces: readonly Piece[], pageArea: number) {
   if (pieces.length === 0) return false;
+  const recognized = pieces.filter(({ run }) => run.origin === 'ocr').length;
+  if (!hiddenText && recognized < pieces.length / 2) return false;
   const confidence = averageConfidence(pieces);
   if (confidence !== null && confidence < 50) return false;
   const rows = rowsOf(pieces);
   const words = rows.reduce((total, row) => total + row.text.split(' ').length, 0);
-  if (areaOf(image) >= pageArea * 0.5) return confidence !== null ? words >= 3 : words >= 40;
-  return words / rows.length >= 3 && areaOf(unionAll(pieces.map(({ box }) => box))) >= areaOf(image) * 0.25;
+  if (areaOf(image) >= pageArea * 0.5) return words >= 3;
+  // Whatever else such a picture shows was found in its pixels, or the words have to fill it.
+  return words / rows.length >= 3 && (inkIsKnown || areaOf(unionAll(pieces.map(({ box }) => box))) >= areaOf(image) * 0.25);
 }
 
-/** Tall textless bands inside a scanned page are usually pictures that OCR cannot report. */
+/** Without a look at the pixels, any tall textless band of a scan may hold a picture. */
 function findScanGaps(image: Box, pieces: readonly Piece[], frame: Frame): Region[] {
-  const rows = rowsOf(pieces);
   const gaps: Region[] = [];
-  let bottom = rows[0]?.box[3] ?? 0;
-  for (const { box } of rows.slice(1)) {
-    if (box[1] - bottom > frame.height * 0.18) {
-      gaps.push({ kind: 'unknown', box: [image[0], bottom + 2, image[2], box[1] - 2], pieces: [] });
+  let bottom = image[1];
+  const check = (top: number) => {
+    if (top - bottom > frame.height * 0.18) {
+      gaps.push({ kind: 'unknown', box: [image[0], bottom + 2, image[2], top - 2], pieces: [] });
     }
+  };
+  for (const { box } of rowsOf(pieces)) {
+    check(box[1]);
     bottom = Math.max(bottom, box[3]);
   }
+  check(image[3]);
   return gaps;
 }
 
@@ -120,8 +133,66 @@ function isDecoration(rows: readonly Row[], box: Box) {
   return rows.length === 1 && rows[0]!.segments.length === 1 && heightOf(box) <= rows[0]!.size * 2.5;
 }
 
+/** A bar with something above and below it, on the level of the text beside it. */
+function findFractions(rules: readonly Box[], pieces: readonly Piece[], bodySize: number): { region: Region; rule: Box }[] {
+  const found: { region: Region; rule: Box }[] = [];
+  const taken = new Set<Piece>();
+  for (const rule of rules) {
+    if (widthOf(rule) > bodySize * 12 || widthOf(rule) < heightOf(rule) || rule[3] - rule[1] > 2) continue;
+    const level = middleOf(rule);
+    const near = pieces.filter((piece) => !taken.has(piece) && Math.abs(middleOf(piece.box) - level) < piece.size * 2.5);
+    const within = near.filter(({ box, size }) => box[0] > rule[0] - size * 0.5 && box[2] < rule[2] + size * 0.5);
+    const above = within.filter(({ box, size }) => middleOf(box) < level - size * 0.2 && level - box[3] < size * 0.35);
+    const below = within.filter(({ box, size }) => middleOf(box) > level + size * 0.2 && box[1] - level < size * 0.35);
+    const parts = [...above, ...below];
+    const beside = near.filter((piece) => !parts.includes(piece) && Math.abs(middleOf(piece.box) - level) < piece.size * 0.28 &&
+      Math.max(piece.box[0] - rule[2], rule[0] - piece.box[2]) < piece.size * 2);
+    const digits = (side: readonly Piece[]) => /^\d{1,4}$/.test(piecesText(side));
+    let members: Piece[] = [];
+    if (above.length > 0 && below.length > 0 && (beside.length > 0 || (digits(above) && digits(below)))) members = parts;
+    else if (above.length === 0 && below.length > 0) {
+      // The bar of a root covers what stands under it.
+      const root = near.find(({ text, box, size }) => text.trim() === '√' && Math.abs(box[2] - rule[0]) < size * 0.4);
+      if (root) members = [root, ...below];
+    }
+    if (members.length === 0) continue;
+    for (const piece of members) taken.add(piece);
+    found.push({ rule, region: { kind: 'equation', box: union(rule, unionAll(members.map(({ box }) => box))), pieces: members, inline: true } });
+  }
+  return found;
+}
+
+/** Above this many, pictures between words would break the text into fragments. */
+const maxInlineMarks = 8;
+
+/**
+ * Marks that look the same down one edge are bullets. Marks that differ there show a state,
+ * such as a ticked box, and marks between words are part of the sentence. Both stay visible.
+ */
+function sortMarks(found: readonly { box: Box; mark: number }[], pieces: readonly Piece[], bodySize: number) {
+  const starts: { box: Box; mark: number }[] = [];
+  const between: Box[] = [];
+  for (const { box, mark } of found) {
+    const opensLine = !pieces.some((piece) => overlap(piece.box[1], piece.box[3], box[1], box[3]) > heightOf(box) * 0.4 &&
+      piece.box[2] <= box[0] + piece.size * 0.3 && box[0] - piece.box[2] < piece.size * 3);
+    if (opensLine) starts.push({ box, mark });
+    else between.push(box);
+  }
+  const marks: Box[] = [];
+  const states: Box[] = [];
+  for (const { box, mark } of starts) {
+    // Boxes with and without a tick are equally large. A bullet below them is not.
+    const sameEdge = starts.filter((other) => Math.abs(other.box[0] - box[0]) < bodySize * 0.3 &&
+      Math.abs(heightOf(other.box) - heightOf(box)) < bodySize * 0.25);
+    const repeated = starts.filter((other) => other.mark === mark).length > 1;
+    (repeated && sameEdge.every((other) => other.mark === mark) ? marks : states).push(box);
+  }
+  return { marks, states, between };
+}
+
 export function findRegions(
   graphics: readonly GraphicRegion[],
+  unreadInk: readonly NormBox[] | undefined,
   allPieces: readonly Piece[],
   frame: Frame,
   bodySize: number,
@@ -129,43 +200,78 @@ export function findRegions(
   const pageArea = frame.width * frame.height;
   let pieces = [...allPieces];
   const regions: Region[] = [];
-  const marks: Box[] = [];
-  const boxes = graphics.map(({ kind, bbox }) => ({ kind, box: frame.toFrame(bbox) }));
-  const rules = boxes.filter(({ kind, box }) => kind === 'vector' && isThinRule(box)).map(({ box }) => box);
+  const backdrops: Region[] = [];
+  const omitted: Omitted[] = [];
+  const omit = (box: Box, reason: OmittedReason) => { omitted.push({ box, reason }); };
+  const boxes = graphics.map((graphic) => ({ ...graphic, box: frame.toFrame(graphic.bbox) }));
+  const rules = boxes.filter(({ kind, box, mark }) => kind === 'vector' && mark === undefined && isThinRule(box)).map(({ box }) => box);
   const claim = (region: Region) => {
     const claimed = new Set(region.pieces);
     pieces = pieces.filter((piece) => !claimed.has(piece));
     regions.push(region);
   };
 
-  for (const { kind, box } of boxes.sort((a, b) => areaOf(b.box) - areaOf(a.box))) {
-    if (kind === 'vector' && isThinRule(box)) continue;
+  const fractions = findFractions(rules, pieces, bodySize);
+  const inFraction = new Set(fractions.map(({ rule }) => rule));
+
+  for (const { kind, box, mark, hiddenText } of boxes.sort((a, b) => areaOf(b.box) - areaOf(a.box))) {
+    if (mark !== undefined || (kind === 'vector' && isThinRule(box))) continue;
     const { inside } = takeInside(pieces, box);
-    if (kind === 'image' && isScannedText(box, inside, pageArea)) {
-      if (areaOf(box) >= pageArea * 0.5) regions.push(...findScanGaps(box, inside, frame));
+    if (kind === 'image' && isScannedText(box, hiddenText === true, unreadInk !== undefined, inside, pageArea)) {
+      omit(box, 'text-background');
+      if (!unreadInk && areaOf(box) >= pageArea * 0.5) regions.push(...findScanGaps(box, inside, frame));
       continue;
     }
-    if (kind === 'image' && areaOf(box) >= pageArea * 0.5 && inside.length > 0) {
-      return { regions: [], pieces: [], marks: [], wholePage: true };
+    if (kind === 'vector' && areaOf(box) >= pageArea * 0.95) {
+      omit(box, 'decoration');
+      continue;
     }
     const rows = rowsOf(inside);
-    if (kind === 'vector' && inside.length > 0 && isDecoration(rows, box)) continue;
-    const isMark = Math.max(widthOf(box), heightOf(box)) < bodySize * 1.2 && inside.length === 0;
-    if (isMark && pieces.some((piece) => overlap(piece.box[1], piece.box[3], box[1], box[3]) > 0 &&
-      piece.box[0] - box[2] >= -1 && piece.box[0] - box[2] < bodySize * 2.5)) {
-      marks.push(box);
+    if (kind === 'image' && inside.length > 0) {
+      if (isProse(rows)) {
+        backdrops.push({ kind: 'figure', box, pieces: [] });
+        continue;
+      }
+      if (areaOf(box) >= pageArea * 0.5) {
+        return { regions: [], backdrops: [], pieces: [], marks: [], omitted: [], wholePage: true };
+      }
+    }
+    if (kind === 'vector' && inside.length > 0 && isDecoration(rows, box)) {
+      omit(box, 'decoration');
       continue;
     }
-    claim({
-      kind: kind === 'vector' && isTabular(rows) ? 'table' : isMark ? 'unknown' : 'figure',
-      box,
-      pieces: inside,
-    });
+    claim({ kind: kind === 'vector' && isTabular(rows) ? 'table' : 'figure', box, pieces: inside });
   }
-  for (const table of findRuledTables(rules, pieces)) claim(table);
+  const scans = omitted.filter(({ reason }) => reason === 'text-background');
+  for (const ink of unreadInk ?? []) {
+    const box = frame.toFrame(ink);
+    // A picture that is shown anyway needs no second one of its parts.
+    if (!scans.some((scan) => centerInside(box, scan.box))) continue;
+    const { inside } = takeInside(pieces, box);
+    // A shaded panel or a frame around text that was read holds nothing more.
+    if (isProse(rowsOf(inside))) omit(box, 'decoration');
+    else claim({ kind: 'figure', box, pieces: inside });
+  }
+  for (const table of findRuledTables(rules.filter((rule) => !inFraction.has(rule)), pieces)) claim(table);
+
   const merged = mergeOverlapping(regions);
+  const isInside = (box: Box) => merged.some((region) => centerInside(box, region.box, 1));
   for (const region of merged) pieces = [...absorbLabels(region, pieces, bodySize)];
-  return { regions: merged, pieces, marks, wholePage: false };
+  for (const { region, rule } of fractions) {
+    if (isInside(rule)) continue;
+    const members = new Set(region.pieces);
+    pieces = pieces.filter((piece) => !members.has(piece));
+    merged.push(region);
+  }
+  for (const rule of rules) if (!isInside(rule)) omit(rule, 'decoration');
+
+  const loose = boxes.flatMap(({ box, mark }) => mark === undefined || isInside(box) ? [] : [{ box, mark }]);
+  const { marks, states, between } = sortMarks(loose, pieces, bodySize);
+  for (const box of marks) omit(box, 'bullet');
+  const tooMany = between.length > maxInlineMarks;
+  if (tooMany) for (const box of between) omit(box, 'unplaced');
+  for (const box of [...states, ...tooMany ? [] : between]) merged.push({ kind: 'figure', box, pieces: [], inline: true });
+  return { regions: merged, backdrops, pieces, marks, omitted, wholePage: false };
 }
 
 const mathSign = /[=<>≤≥≈≠≡±×÷∝→∂∑∏∫√∞∈∇⋅]/;
@@ -177,10 +283,14 @@ function hasWords(text: string) {
   return (text.match(/\p{L}{4,}/gu) ?? []).some((word) => !functionNames.test(word));
 }
 
+/** Nothing but symbols, single letters and names of functions. */
+export const isWordless = (text: string) =>
+  (text.match(/\p{L}{2,}/gu) ?? []).every((word) => functionNames.test(word));
+
 /** Displayed formulas, judged from symbols, the absence of words, and white space around them. */
 export function isEquation(row: Row, before: Row | undefined, after: Row | undefined, left: number, pitch: number) {
   const { text, box } = row;
-  if (text.length > 160 || hasWords(text)) return false;
+  if (text.length > 160 || hasWords(text) || isMonospaced(row)) return false;
   const letters = row.segments.flatMap((segment) => segment.pieces);
   const inMathFont = letters.filter(({ run }) => mathFont.test(run.fontName ?? '')).length > letters.length / 2;
   if (!inMathFont && !(relation.test(text) && /[\p{L}\d]\S*\s*[=<>≤≥≈≠≡∝→]\s*\S/u.test(text))) return false;
@@ -197,13 +307,23 @@ export function belongsToEquation(row: Row, equation: Box, size: number) {
   return gap < size * 0.6 && horizontal > -size * 2 && (mathSign.test(row.text) || row.text.length <= 12);
 }
 
+const pageNumber = /^(?:\d{1,4}|[ivxlc]{1,7})$/i;
+
+/** A contents page: every line ends in a page number, and the numbers never go back. */
+function isContents(rows: readonly Row[]) {
+  const last = rows.map((row) => segmentText(row.segments.at(-1)!).replace(/^[.\s·…]+/, ''));
+  const values = last.map(Number);
+  return last.every((text) => pageNumber.test(text)) &&
+    values.every((value, index) => index === 0 || Number.isNaN(value) || !(value < values[index - 1]!));
+}
+
 /** Consecutive rows whose short cells share column edges, without any drawn lines. */
 export function findPlainTable(rows: readonly Row[], start: number, bodySize: number) {
   let end = start;
   let previous: Row | undefined;
   while (end < rows.length) {
     const row = rows[end]!;
-    if (row.segments.length < 3) break;
+    if (row.segments.length < 2) break;
     if (previous) {
       const aligned = row.segments.filter(({ box }) => previous!.segments.some((other) =>
         Math.abs(other.box[0] - box[0]) < bodySize * 0.6 || Math.abs(other.box[2] - box[2]) < bodySize * 0.6 ||
@@ -213,6 +333,11 @@ export function findPlainTable(rows: readonly Row[], start: number, bodySize: nu
     previous = row;
     end += 1;
   }
-  const cells = rows.slice(start, end).flatMap(({ segments }) => segments.map((segment) => segmentText(segment).length));
-  return end - start >= 3 && median(cells) <= 24 ? end : null;
+  const table = rows.slice(start, end);
+  if (table.length < 3) return null;
+  const cells = table.flatMap(({ segments }) => segments.map((segment) => segmentText(segment).length));
+  if (table.some(({ segments }) => segments.length > 2)) return median(cells) <= 24 ? end : null;
+  // Two columns are weaker evidence: numbered lists and contents pages look alike.
+  const isList = table.filter(({ segments }) => listMarker.test(segmentText(segments[0]!))).length > table.length / 2;
+  return !isList && !isContents(table) && Math.max(...cells) <= 48 ? end : null;
 }

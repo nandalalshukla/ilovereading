@@ -2,6 +2,9 @@ import { StorageError } from './errors';
 import type { StoreKind } from './file-store';
 import { committed, lazyDatabase, result } from './idb';
 
+/** Why PDF.js could not open or count a stored file. The file itself matches its import. */
+export type BookProblem = 'password' | 'unreadable-pdf' | 'slow';
+
 /** A committed import. Books only ever appear here in one transaction with the end of their import. */
 export type StoredBook = {
   id: string;
@@ -17,6 +20,8 @@ export type StoredBook = {
   failedPages: number;
   /** Set when a full check found bytes that differ from the import. */
   damaged: boolean;
+  /** Absent in records from before it existed. */
+  problem?: BookProblem | null;
 };
 
 export type PendingImport = {
@@ -97,7 +102,8 @@ export type Publication = {
 
 /**
  * Ends an import. The lookup and the write share one transaction, so two tabs
- * finishing the same PDF get one book even without Web Locks.
+ * finishing the same PDF get one book even without Web Locks. The staged file has to be
+ * committed first, because a delete in another tab can turn a duplicate into the only copy.
  */
 export async function publishImport(entry: VerifiedImport, brokenFileId: string | null): Promise<Publication> {
   let publication: Publication | undefined;
@@ -107,7 +113,7 @@ export async function publishImport(entry: VerifiedImport, brokenFileId: string 
     if (existing && existing.fileId !== brokenFileId) {
       publication = { outcome: 'duplicate', book: existing, unusedFileId: entry.id, unusedStore: entry.store };
     } else if (existing) {
-      const book = { ...existing, fileId: entry.id, store: entry.store, size: entry.size, damaged: false };
+      const book = { ...existing, fileId: entry.id, store: entry.store, size: entry.size, damaged: false, problem: null };
       books.put(book);
       publication = { outcome: 'repaired', book, unusedFileId: existing.fileId, unusedStore: existing.store };
     } else {
@@ -141,15 +147,18 @@ async function updateBook(transaction: IDBTransaction, id: string, change: (book
 }
 
 export function setPageCount(id: string, pageCount: number) {
-  return write(['books'], (transaction) => updateBook(transaction, id, () => ({ pageCount })));
+  return write(['books'], (transaction) => updateBook(transaction, id, () => ({ pageCount, problem: null })));
 }
 
-export function setDamaged(id: string, fileId: string, damaged: boolean) {
+/** Saves what was found out about one stored file. A repair may have replaced it in the meantime. */
+function setFinding(id: string, fileId: string, finding: Pick<Partial<StoredBook>, 'problem' | 'damaged'>) {
   return write(['books'], (transaction) => updateBook(transaction, id, (book) => (
-    // A repair may have replaced the file while it was being checked.
-    book.fileId === fileId ? { damaged } : {}
+    book.fileId === fileId ? finding : {}
   )));
 }
+
+export const setProblem = (id: string, fileId: string, problem: BookProblem) => setFinding(id, fileId, { problem });
+export const setDamaged = (id: string, fileId: string, damaged: boolean) => setFinding(id, fileId, { damaged });
 
 /** Saves one page and advances the resume point in the same transaction. */
 export function checkpointPage(bookId: string, pageIndex: number, page: PageResult) {
@@ -169,9 +178,14 @@ export async function getPage(bookId: string, pageIndex: number): Promise<PageRe
   return result((await database()).transaction('pages').objectStore('pages').get([bookId, pageIndex]));
 }
 
-export function deleteBookRecord(id: string) {
-  return write(['books', 'pages'], (transaction) => {
-    transaction.objectStore('books').delete(id);
+/** Returns the deleted record, whose file may be newer than the one the caller knew about. */
+export async function deleteBookRecord(id: string): Promise<StoredBook | undefined> {
+  let deleted: StoredBook | undefined;
+  await write(['books', 'pages'], async (transaction) => {
+    const books = transaction.objectStore('books');
+    deleted = await result<StoredBook | undefined>(books.get(id));
+    books.delete(id);
     transaction.objectStore('pages').delete(pagesOf(id));
   });
+  return deleted;
 }

@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AnnotationMode } from 'pdfjs-dist';
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import { ActionButton } from '../action-button';
+import { displayName } from '../file-name';
 import { previewDimensions } from '../pdf-source';
-import { toStorageError } from './errors';
+import { explain, toStorageError } from './errors';
 import { formatCount } from './format';
 import { getPage } from './journal';
 import type { PageResult, StoredBook } from './journal';
 import { openStoredPdf } from './open-stored-pdf';
+import type { StoredPdf } from './open-stored-pdf';
 
 export function StoredPdfView({ book, onClose }: { book: StoredBook; onClose: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const pageInput = useRef<HTMLInputElement>(null);
   const [document, setDocument] = useState<PDFDocumentProxy>();
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
@@ -18,26 +22,30 @@ export function StoredPdfView({ book, onClose }: { book: StoredBook; onClose: ()
   useEffect(() => { heading.current?.focus(); }, []);
 
   useEffect(() => {
-    let task: PDFDocumentLoadingTask | undefined;
+    let pdf: StoredPdf | undefined;
     let closed = false;
     const close = () => {
       closed = true;
-      void task?.destroy().catch(() => undefined);
+      pdf?.close();
     };
     const fail = (cause: unknown) => {
       if (closed) return;
-      setError(toStorageError(cause, 'unreadable-pdf').message);
+      setError(explain(toStorageError(cause, 'unreadable-pdf').code, displayName(book.name)));
       setDocument(undefined);
       close();
     };
     openStoredPdf(book.id, { onReadError: fail }).then(async (opened) => {
-      task = opened;
+      pdf = opened;
       if (closed) return close();
       const loaded = await opened.promise;
       if (!closed) setDocument(loaded);
     }).catch(fail);
     return close;
-  }, [book.id, book.fileId]);
+  }, [book.id, book.fileId, book.name]);
+
+  useEffect(() => {
+    if (pageInput.current) pageInput.current.value = String(page);
+  }, [page]);
 
   const total = document?.numPages ?? 0;
   function goToPage(event: FormEvent<HTMLFormElement>) {
@@ -49,7 +57,7 @@ export function StoredPdfView({ book, onClose }: { book: StoredBook; onClose: ()
   return (
     <section className="storage-view" aria-labelledby="stored-pdf">
       <div className="storage-row">
-        <h3 id="stored-pdf" ref={heading} tabIndex={-1}>{book.name}</h3>
+        <h3 id="stored-pdf" ref={heading} tabIndex={-1}>{displayName(book.name)}</h3>
         <button type="button" onClick={onClose}>Close file</button>
       </div>
       {error && <p role="alert" className="storage-error">{error}</p>}
@@ -57,14 +65,14 @@ export function StoredPdfView({ book, onClose }: { book: StoredBook; onClose: ()
       {document && (
         <>
           <div className="controls">
-            <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous page</button>
-            <button type="button" disabled={page >= total} onClick={() => setPage(page + 1)}>Next page</button>
+            <ActionButton disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous page</ActionButton>
+            <ActionButton disabled={page >= total} onClick={() => setPage(page + 1)}>Next page</ActionButton>
             <form className="controls" onSubmit={goToPage}>
               <label>
                 Page
                 <input
-                  key={page} name="page" type="number" inputMode="numeric"
-                  min={1} max={total} required defaultValue={page}
+                  ref={pageInput} name="page" type="number" inputMode="numeric"
+                  min={1} max={total} required defaultValue={1}
                 />
               </label>
               <button type="submit">Go</button>
@@ -94,7 +102,7 @@ function PageImage({ document, number }: { document: PDFDocumentProxy; number: n
       const { scale, width, height } = previewDimensions(source.width, source.height);
       canvas.width = width;
       canvas.height = height;
-      render = page.render({ canvas, viewport: page.getViewport({ scale }), annotationMode: AnnotationMode.DISABLE });
+      render = page.render({ canvas, viewport: page.getViewport({ scale }), annotationMode: AnnotationMode.ENABLE });
       await render.promise;
       page.cleanup();
       if (!cancelled) setShown({ number, failed: false });
@@ -131,7 +139,7 @@ function SavedText({ bookId, pageIndex }: { bookId: string; pageIndex: number })
   return (
     <details>
       <summary>Saved text for this page</summary>
-      {saved.truncated && <p>This page has more text than the lab keeps. The rest was left out.</p>}
+      {saved.truncated && <p>This page has more text than can be saved. The rest was left out.</p>}
       {saved.text ? <pre>{saved.text}</pre> : <p>No text was found on this page. It may be a scan.</p>}
     </details>
   );
