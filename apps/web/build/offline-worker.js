@@ -1,25 +1,50 @@
-/* global self, caches, Request, fetch, URL */
+/* global self, caches, Request, fetch, URL, crypto, btoa */
 const { cacheName, assets } = self.__offlineLab;
 const cachedPaths = new Set(assets.map(({ url }) => url));
+const parallelDownloads = 6;
 
 async function checkCache() {
   const cache = await caches.open(cacheName);
-  const matches = await Promise.all(assets.map(({ url }) => cache.match(url)));
-  return matches.every(Boolean);
+  const stored = new Set((await cache.keys()).map(({ url }) => new URL(url).pathname));
+  return assets.every(({ url }) => stored.has(url));
 }
 
-async function prepareCache() {
-  const cache = await caches.open(cacheName);
-  await cache.addAll(assets.map(({ url, integrity }) => new Request(url, {
+async function isIntact(response, integrity) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await response.arrayBuffer()));
+  return integrity === `sha256-${btoa(String.fromCharCode(...digest))}`;
+}
+
+async function storeAsset(cache, { url, integrity }) {
+  const stored = await cache.match(url);
+  if (stored && await isIntact(stored, integrity)) return;
+  // A failed replacement must not leave the damaged copy looking available.
+  await cache.delete(url);
+  const response = await fetch(new Request(url, {
     cache: 'reload',
     mode: 'same-origin',
     credentials: 'same-origin',
     redirect: 'error',
     integrity,
-  })));
+  }));
+  if (!response.ok) throw new Error('An offline asset could not be downloaded.');
+  await cache.put(url, response);
 }
 
-self.addEventListener('install', (event) => event.waitUntil(prepareCache()));
+// Keeps every verified file, so a retry after a lost connection continues.
+async function prepareCache(onProgress) {
+  const cache = await caches.open(cacheName);
+  const queue = [...assets];
+  let savedBytes = 0;
+  const totalBytes = assets.reduce((sum, { bytes }) => sum + bytes, 0);
+  await Promise.all(Array.from({ length: parallelDownloads }, async () => {
+    for (let asset = queue.shift(); asset; asset = queue.shift()) {
+      await storeAsset(cache, asset);
+      savedBytes += asset.bytes;
+      onProgress(savedBytes, totalBytes);
+    }
+  }));
+}
+
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener('message', (event) => {
@@ -27,12 +52,10 @@ self.addEventListener('message', (event) => {
   if (!reply || !['offline-lab:check', 'offline-lab:prepare'].includes(event.data)) return;
   event.waitUntil((async () => {
     try {
-      let ready = await checkCache();
-      if (!ready && event.data === 'offline-lab:prepare') {
-        await prepareCache();
-        ready = await checkCache();
+      if (event.data === 'offline-lab:prepare') {
+        await prepareCache((savedBytes, totalBytes) => reply.postMessage({ savedBytes, totalBytes }));
       }
-      reply.postMessage(ready);
+      reply.postMessage(await checkCache());
     } catch {
       reply.postMessage(false);
     }

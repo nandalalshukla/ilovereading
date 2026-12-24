@@ -12,7 +12,7 @@ Five builders finish the [M1 spike checklist](../IMPLEMENTATION_PLAN.md) in one 
 
 Each builder records its interfaces, measurements, failed cases and resume point in `docs/agents/<agent>.md` and its durable decision in the ADR number the lead assigns.
 
-Builds and browser tests can run side by side by giving each agent its own output folder and port.
+Give each agent its own output folder, so builds do not overwrite each other. Vite allows one preview server per project, so browser suites still have to take turns, whatever port they use.
 
 ```sh
 READER_OUT_DIR=dist-reflow pnpm build

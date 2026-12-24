@@ -52,6 +52,9 @@ function ReaderLab() {
           </Suspense>
         </div>
         <OfflineSetup />
+        {import.meta.env.PROD && (
+          <p><a href="/licenses/THIRD-PARTY.txt">Open-source licences</a></p>
+        )}
       </main>
     </>
   );

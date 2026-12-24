@@ -55,6 +55,15 @@ test('reopens the lab in an offline Chromium profile and recognizes a new local 
     const ocr = page.getByRole('region', { name: 'English OCR' });
     await expect(ocr.getByRole('status')).toHaveText('OCR complete.', { timeout: 30_000 });
     await expect(ocr.locator('pre')).toHaveText('THE RIVER IS CALM THE BRIDGE IS CLEAR');
+
+    // The same unseen scan has to reflow in the reader, and the dictionary has to answer.
+    await page.getByRole('link', { name: 'Reader', exact: true }).click();
+    await page.getByLabel('Open a PDF').setInputFiles({ name: 'private-cold-start.pdf', mimeType: 'application/pdf', buffer });
+    await expect(page.getByRole('group', { name: 'Book text' })).toContainText('THE RIVER IS CALM', { timeout: 30_000 });
+    await page.getByRole('link', { name: 'Dictionary', exact: true }).click();
+    await page.getByRole('searchbox').or(page.getByRole('textbox')).fill('rivers');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.lab-view')).toContainText('stream');
   } finally {
     await offline.close();
     await rm(profile, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
@@ -81,4 +90,31 @@ test('detects a missing cached model and repairs the lab assets online', async (
   await expect(ready).toHaveCount(0);
   await setup.click();
   await expect(ready).toBeVisible({ timeout: 25_000 });
+});
+
+test('replaces a damaged cached file when setup runs again', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/app');
+  const setup = page.getByRole('button', { name: 'Prepare offline lab' });
+  const ready = page.getByText('Offline lab assets are available.', { exact: true });
+  await setup.click();
+  await expect(ready).toBeVisible({ timeout: 25_000 });
+
+  const inCache = (action: 'damage' | 'read') => page.evaluate(async (action) => {
+    const cache = await caches.open((await caches.keys()).find((key) => key.startsWith('reader-lab-'))!);
+    const requests = await cache.keys();
+    const shard = requests.find(({ url }) => url.includes('/dictionary/en/shards/'))!;
+    if (action === 'damage') {
+      await cache.put(shard, new Response('damaged'));
+      // A missing file is what makes setup available again.
+      await cache.delete(requests.find(({ url }) => url.includes('THIRD-PARTY'))!);
+    }
+    return (await (await cache.match(shard))!.blob()).size;
+  }, action);
+  expect(await inCache('damage')).toBe(7);
+
+  await page.reload();
+  await setup.click();
+  await expect(ready).toBeVisible({ timeout: 25_000 });
+  expect(await inCache('read')).toBeGreaterThan(1000);
 });
