@@ -95,3 +95,44 @@ Two fresh reviewers checked commit `eb68bf1` with new documents. U1 to U22 are f
 | N12 | Nit | The menu wraps in WebKit at 360 px |
 
 R15 was also reported as N5.
+
+## Round 3, real documents
+
+A fresh reviewer opened 16 real, openly licensed or public-domain PDFs with commit `3d427d6` and compared pages by eye. The files are not in the repository. **Good 0, Usable 4, Poor 3, Misleading 9.** Misleading means that content was lost, changed or reordered without a warning. The reviewer's verdict was that the reflow view was not good enough to build M2 on.
+
+| Document | Type | Grade |
+| --- | --- | --- |
+| Mamba (arXiv 2312.00752) | LaTeX, one column | Misleading |
+| GW150914 (arXiv 1602.03837) | Publisher PDF, two columns | Misleading |
+| Sentence-BERT (arXiv 1908.10084) | LaTeX, two columns | Misleading |
+| Adventures of Sherlock Holmes (sherlock-holm.es) | Novel, two columns | Usable |
+| Pride and Prejudice (planetebook.com) | Novel | Usable |
+| IRS Form 1040 | Form | Poor |
+| Economic Report of the President 2024, 36 pages | Report with charts | Misleading |
+| Concrete Around the Home, 1922 | Scan | Misleading |
+| Alice, 1911, 40 pages | Scan with hidden text | Misleading |
+| Origin of Species, 30 pages | Scan with hidden text | Misleading |
+| Minister at Large, Lowell, 1868, 20 pages | Scan | Misleading |
+| OpenStax Psychology 2e, 30 pages | Textbook | Usable |
+| USGS Circular 1441, 30 pages | Report with maps | Poor |
+| NASA Open Science Essentials | Slides | Poor |
+| EU AI Act, German, 44 pages | Law | Misleading |
+| Bash Reference Manual | Manual | Usable |
+
+| ID | Severity | Finding |
+| --- | --- | --- |
+| S1 | Blocker | Lines of old scans are cut at the wide space after a full stop and the pieces read as columns. Sentences are reordered in 4 of 4 scans, mostly without a warning |
+| S2 | Blocker | Exponents and error bounds leave their sentence: "2²⁰ ≈ 1M tokens" becomes "2 tokens" |
+| S3 | Blocker | A symbol font shows "=" as "¼", "+" as "þ". Bars over letters are dropped as decoration |
+| S4 | Blocker | The arXiv side stamp is mixed into the abstract |
+| S5 | Blocker | Chart legends lose their coloured keys |
+| S6 | Blocker | Recital and article numbers stand before the wrong paragraph |
+| S7 | Blocker | A scan's hidden text layer is treated as digital text: no notice, words shrunk to superscript |
+| S8 | Should fix | Two-column prose between two page rules becomes a "table" picture |
+| S9 | Should fix | Drop capitals land in the wrong line |
+| S10 | Should fix | A form becomes one row per field, about 13 reader pages |
+| S11 | Should fix | Footers with an unreadable digit, "44/144" and large headers stay in the text |
+| S12 | Should fix | Warnings are missing where text is wrong and present on 472 of 479 pages where it is right |
+| S13 | Should fix | When small table text dominates, body text counts as titles and paragraphs run together |
+| S14 | Should fix | Many pages are only a small page picture: Alice 28 of 40, Origin 19 of 30, slides 33 of 89, Bash 32 of 214 |
+| S15 | Should fix | "Medi" fonts are not known as bold. Paragraphs that start with "Figure 1 shows" become captions. Hyphen rules are English only |
