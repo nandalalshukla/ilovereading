@@ -136,3 +136,45 @@ A fresh reviewer opened 16 real, openly licensed or public-domain PDFs with comm
 | S13 | Should fix | When small table text dominates, body text counts as titles and paragraphs run together |
 | S14 | Should fix | Many pages are only a small page picture: Alice 28 of 40, Origin 19 of 30, slides 33 of 89, Bash 32 of 214 |
 | S15 | Should fix | "Medi" fonts are not known as bold. Paragraphs that start with "Figure 1 shows" become captions. Hyphen rules are English only |
+
+## Round 4, blind check on new documents
+
+The author of the round 3 fixes graded the 16 documents again and called 9 Good and 7 Usable. A new reviewer then opened 16 documents that nobody on the project had used, with commit `dade046`, and compared 6 to 10 pages of each by eye. **Good 4, Usable 4, Poor 1, Misleading 6, does not open 1.** The self-graded result does not hold for new documents.
+
+| Document | Type | Grade | Pages right |
+| --- | --- | --- | --- |
+| Frankenstein (planetebook.com) | Novel | Good | about 5 of 6 |
+| Little Brother (craphound.com) | Novel, two columns | Good | 6 of 6 |
+| Stranger Things Happen (archive.org) | Stories | Good | about 6 of 7 |
+| Madame Bovary (Bibliothèque électronique du Québec) | French novel | Good | 6 of 6 |
+| Walden, 1854 (archive.org) | Scan with hidden text | Usable | about 5 of 6 |
+| The Atom and the Bohr Theory, 1923 (archive.org) | Scan | Usable, low | about 5 of 8 |
+| MIT 6.0001 Lecture 1 (MIT OCW) | Slides | Usable | about 7 of 8 |
+| NASA Systems Engineering Handbook | Manual | Usable | about 6 of 10 |
+| A Midsummer Night's Dream (folger.edu) | Verse drama | Poor | 2 of 7 |
+| On a conjecture of Marton (arXiv 2311.05762) | Maths | Misleading | 2 of 6 |
+| Bedmap2 (The Cryosphere) | Two-column science | Misleading | 4 of 6 |
+| Raft (USENIX ATC 2014) | Two-column computing | Misleading | 5 of 6 |
+| Light and Matter, chapters 4 and 5 | Physics textbook | Misleading | about 3 of 7 |
+| Think Python, chapters 3 to 5 | Programming textbook | Misleading | 7 of 9 |
+| The Wizard of Oz, 1900 (archive.org) | Illustrated scan | Misleading | about 6 of 10 |
+| Homo naledi (eLife 09560) | Biology | Does not open | 0 of 6 |
+
+The reviewer also graded four of the round 3 documents without seeing the author's grades: EU AI Act Good, Alice Usable, Mamba Misleading, GW150914 Misleading. The author had called Mamba and GW150914 Good.
+
+| ID | Severity | Finding |
+| --- | --- | --- |
+| T1 | Blocker | A page whose pieces are counted twice stops the whole file from opening, with no reason and no original view |
+| T2 | Blocker | Misnamed font characters become other valid ones: "⩽" reads as "6", "/" as "=" |
+| T3 | Blocker | Text that a figure clips away is inserted into sentences: "±130 m" reads as "43±130 m" |
+| T4 | Blocker | Text beside drawings in illustrated scans is lost or garbled |
+| T5 | Blocker | Two algorithms side by side, and terms with their definitions, are read in the wrong order |
+| T6 | Blocker | Program code is joined into prose when 60% of a column is code |
+| T7 | Blocker | A displayed equation leaves the sentence it belongs to |
+| T8 | Blocker | Bars and tildes over letters are lost, so two different matrices read the same |
+| T9 | Blocker | Order, character, mark and scan warnings are only behind "Check text", not on the page |
+| T10 | Should fix | Verse drama has line numbers between the verses |
+| T11 | Should fix | Tables come out half as text and half as picture. Web addresses are split |
+| T12 | Should fix | Scans open slowly, 1.2 to 2.5 s per page, also when they have a text layer. A 312-page book took 376 s |
+
+The reviewer's verdict: reliable for digital prose in simple layouts, usable with care for clean prose scans and simple slides, not reliable for maths, papers with formulas or algorithms, programming books, textbooks with inline equations, verse drama and illustrated scans. Stored highlights should keep the source page, the box on it and the quoted text, because every engine change moves reflow positions.
