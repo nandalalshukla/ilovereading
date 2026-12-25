@@ -23,6 +23,17 @@ const symbolsB = (
   '- - - - - - - - - - - - - - - -'
 ).split(' ');
 
+/**
+ * The symbol font of TeX, by code. Its slash without a width strikes out the sign after it, and read
+ * as the figure 6 it would turn "is not equal" into "is equal".
+ */
+const symbolsOfTex = (
+  '− · × ∗ ÷ ⋄ ± ∓ ⊕ ⊖ ⊗ ⊘ ⊙ ◯ ◦ • ≍ ≡ ⊆ ⊇ ≤ ≥ ⪯ ⪰ ∼ ≈ ⊂ ⊃ ≪ ≫ ≺ ≻ ' +
+  '← → ↑ ↓ ↔ ↗ ↘ ≃ ⇐ ⇒ ⇑ ⇓ ⇔ ↖ ↙ ∝ ′ ∞ ∈ ∋ △ ▽ \u0338 - ∀ ∃ ¬ ∅ ℜ ℑ ⊤ ⊥ ' +
+  'ℵ A B C D E F G H I J K L M N O P Q R S T U V W X Y Z ∪ ∩ ⊎ ∧ ∨ ' +
+  '⊢ ⊣ ⌊ ⌋ ⌈ ⌉ { } ⟨ ⟩ | ‖ ↕ ⇕ \\ ≀ √ ⨿ ∇ ∫ ⊔ ⊓ ⊑ ⊒ § † ‡ ¶ ♣ ♦ ♥ ♠'
+).split(' ');
+
 /** Fonts of pictures and formulas that keep signs under the codes of letters. */
 const isPictorial = (name: string) => /MathematicalPi|MathPi|MathExt|MT.?Extra|UniversalPi|PI_chars|Wingdings|Webdings/i.test(name);
 
@@ -89,6 +100,11 @@ export class GlyphNames {
     const table = tablesByFont.find(([pattern]) => pattern.test(name))?.[1];
     if (table && isRaw) {
       const known = table[code] ?? '-';
+      return known === '-' ? null : known;
+    }
+    // Only where the name is no more than the code. This font also has characters with true names.
+    if (/^(?:CMB?SY\d|LMMathSymbols)/i.test(name) && isRaw && text.charCodeAt(0) === code) {
+      const known = symbolsOfTex[code] ?? '-';
       return known === '-' ? null : known;
     }
     if (isPictorial(name) && /^[!-~]$/.test(text)) return null;

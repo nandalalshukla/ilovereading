@@ -19,6 +19,15 @@ describe('names of characters', () => {
     expect(read('MSBM10', '(', 0x28)).toBe('⊊');
   });
 
+  test('the symbol font of TeX is read by its codes where the file gives no names', () => {
+    expect(read('CMSY10', '6', 0x36)).toBe('\u0338');
+    expect(read('CMSY10', 'p', 0x70)).toBe('√');
+    expect(read('CMSY10', '\x7f', 0x7f)).toBe('♠');
+    expect(read('CMSY8', 'A', 0x41)).toBe('A');
+    expect(read('CMSY10', '{', 0x66)).toBe('{');
+    expect(read('CMSY10', '7', 0x37)).toBeNull();
+  });
+
   test('a name that the file gives itself stays', () => {
     expect(read('MSAM10', '⩽', 0x36)).toBe('⩽');
     expect(read('CMR10', '6', 0x36)).toBe('6');

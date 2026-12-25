@@ -346,6 +346,16 @@ describe('meaning in small marks', () => {
     expect(document.blocks[0]).toMatchObject({ inlineRegions: [{ kind: 'fraction', extractedText: '√72' }] });
   });
 
+  test('the end of the line above is no numerator, and the root of the next line is another one', () => {
+    const lines = [100, 113].flatMap((y, index) => [
+      run('It is at least', 60, y), run('√', 128 + index * 2, y - 8, { runWidth: 6 }), run('3', 134 + index * 2, y, { runWidth: 5 }), run('in this case, as before.', 145, y),
+    ]);
+    const document = expectComplete([page(lines, {
+      graphics: [100, 113].map((y, index) => ({ kind: 'vector' as const, bbox: box(134 + index * 2, y - 9, 139 + index * 2, y - 8.4) })),
+    })]);
+    expect(document.blocks.flatMap((block) => block.type === 'region' ? [] : block.inlineRegions?.map(({ extractedText }) => extractedText))).toEqual(['√3', '√3']);
+  });
+
   test('a picture after the last word of a line stays there', () => {
     const document = expectComplete([page([run('Press the key', 60, 100)], { graphics: [{ kind: 'vector', bbox: box(132, 92, 141, 101), mark: 0 }] })]);
     expect(inline(document)).toEqual([['mark', 'Press the key'.length]]);

@@ -24,8 +24,8 @@ Read the [feasibility report](M1_FEASIBILITY_REPORT.md) first. It has the verdic
 | Area | State | Handoff | Decision |
 | --- | --- | --- | --- |
 | PDF source view | Works, 600-dpi scans included | [Fixtures](agents/pdf-fixtures.md) | [0002](adr/0002-local-pdf-inspection.md) |
-| Text recognition | Works on synthetic scans | [OCR quality](agents/ocr-quality.md) | [0003](adr/0003-local-english-ocr.md), [0006](adr/0006-ocr-coordinates-and-thresholds.md) |
-| Reconstruction | Works on fixtures and random layouts | [Reconstruction](agents/reconstruction.md) | [0005](adr/0005-hybrid-reconstruction.md) |
+| Text recognition | Works on synthetic scans. Real old scans have many errors | [OCR quality](agents/ocr-quality.md) | [0003](adr/0003-local-english-ocr.md), [0006](adr/0006-ocr-coordinates-and-thresholds.md) |
+| Reconstruction | Mostly reliable for modern prose. Not for mathematics, poetry and old scans | [Reconstruction](agents/reconstruction.md) | [0005](adr/0005-hybrid-reconstruction.md) |
 | Reader | Works in desktop browsers | [Reflow](agents/reflow.md) | [0007](adr/0007-pagination-and-page-turn.md) |
 | Storage | Works in Chromium and Firefox | [Storage](agents/storage.md) | [0008](adr/0008-staged-local-storage.md) |
 | Dictionary | Works offline | [Dictionary](agents/dictionary.md) | [0009](adr/0009-english-dictionary-pack.md) |
@@ -38,9 +38,9 @@ Windows 10, Node 24.22.1 (the pinned version is 24.22.3), pnpm 11.25.0, 2026-12-
 | Command | Result |
 | --- | --- |
 | `pnpm lint`, `pnpm typecheck`, `pnpm build` | Passed |
-| `pnpm test` | @UNIT@ passed |
-| `pnpm test:e2e`, Chromium 161 | @E2E@ passed |
-| Same suite in Firefox 162 and Playwright WebKit 27.2 | @CROSS@ |
+| `pnpm test` | 662 passed |
+| `pnpm test:e2e`, Chromium 161 | 136 passed |
+| Same suite in Firefox 162 and Playwright WebKit 27.2 | Run before the last two rounds of fixes, on `3d427d6`: 215 passed, 37 failed, 2 skipped. The causes checked were test tools: no OPFS in Playwright WebKit on Windows, Chromium-only quota control, an offline switch that does not reach the Firefox service worker. One is real: WebKit downloads files again after an interrupted update |
 | `pnpm audit --audit-level high` | No known vulnerabilities |
 
 GitHub Actions has not run on this branch, because it has not been pushed. Independent QA and UI reviews are recorded in [M1 review](agents/m1-review.md).
@@ -69,5 +69,6 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 ## Next work
 
 1. The owner reviews the [feasibility report](M1_FEASIBILITY_REPORT.md) and answers its decisions.
-2. Measure ten to twenty real documents, one real iPhone and one real Android phone.
-3. Start M2: connect storage to the reader, add password entry, and keep positions across restarts.
+2. Try one real iPhone and one real Android phone.
+3. After acceptance, start M2: connect storage to the reader, add password entry, and store positions by original page, place and quoted words.
+4. Continue reconstruction with the open findings V5 to V10 and T10 to T12 in the [M1 review](agents/m1-review.md).

@@ -43,6 +43,15 @@ describe('text that does not show', () => {
 });
 
 describe('accents drawn apart from their letter', () => {
+  test('a slash strikes out the sign after it, also in another run', () => {
+    expect(join(draw({ text: 'p', x: 0 }, { text: '\u0338', x: 8, wide: 0 }, { text: '=', x: 8 }, { text: '3', x: 16 }))).toEqual(['p=\u03383', false]);
+    expect(join(draw({ text: '\u0338', x: 8, wide: 0 }), draw({ text: '=', x: 8 }))).toEqual(['=\u0338', false]);
+  });
+
+  test('a slash without a sign is reported', () => {
+    expect(join(draw({ text: '\u0338', x: 8, wide: 0 }), draw({ text: '=', x: 30 }))[1]).toBe(true);
+  });
+
   test('a tilde above a letter belongs to it', () => {
     expect(join(draw({ text: '˜', x: 5.2, y: 2 }, { text: 'X', x: 5 }, { text: '=', x: 12 }))).toEqual(['X\u0303=', false]);
   });

@@ -36,6 +36,8 @@ const accents: Record<string, string> = {
 };
 const combiningOf = (text: string) => accents[text] ?? (/^[\u0300-\u036f\u20d7]$/.test(text) ? text : undefined);
 
+const strike = '\u0338';
+
 const middle = ({ from, to }: Glyph) => (from[0] + to[0]) / 2;
 const isLevel = ({ from, to }: Glyph) => Math.abs(from[1] - to[1]) < 0.01;
 
@@ -46,6 +48,7 @@ const isLevel = ({ from, to }: Glyph) => Math.abs(from[1] - to[1]) < 0.01;
 export function joinAccents(runs: readonly DrawnRun[], glyphs: readonly Glyph[]): { runs: DrawnRun[]; uncertain: boolean } {
   const marks = runs.flatMap(({ drawn }) => [...new Set(drawn)]).filter((glyph) => glyph !== undefined && isLevel(glyph) && combiningOf(glyph.text) !== undefined) as Glyph[];
   if (marks.length === 0) return { runs: [...runs], uncertain: false };
+  const signs = glyphs.filter((glyph) => glyph.visible && !glyph.clipped && isLevel(glyph) && glyph.text.trim() !== '');
   const letters = glyphs.filter((glyph) => glyph.visible && !glyph.clipped && isLevel(glyph) &&
     /^[\p{L}\p{N}]\p{M}*$/u.test(glyph.text) && combiningOf(glyph.text) === undefined);
   const joined = runs.map((entry) => ({ ...entry }));
@@ -75,11 +78,15 @@ export function joinAccents(runs: readonly DrawnRun[], glyphs: readonly Glyph[])
       return middle(letter) > mark.from[0] - size * 0.2 && middle(letter) < mark.to[0] + size * 0.2 &&
         center > letter.from[0] - size * 0.05 && center < letter.to[0] + size * 0.15;
     }).sort((a, b) => Math.abs(middle(a) - center) - Math.abs(middle(b) - center));
-    const [letter] = under;
+    // The slash through a sign, as in "not equal", starts where the sign does.
+    const struck = mark.text === strike ? signs.find((sign) => sign.text !== strike &&
+      Math.abs(sign.from[1] - mark.from[1]) < size * 0.05 && Math.abs(sign.from[0] - mark.from[0]) < size * 0.1) : undefined;
+    const letter = mark.text === strike ? struck : under[0];
     const isWide = mark.to[0] - mark.from[0] > size * 0.9;
     const own = placeOf(mark);
     const target = letter && !isWide ? placeOf(letter) : null;
     if (!own || !target) {
+      if (mark.text === strike) uncertain = true;
       // A mark with room of its own is a character like any other, such as the tilde of a web address.
       if (close.some((letter) => Math.min(letter.to[0], mark.to[0]) - Math.max(letter.from[0], mark.from[0]) > size * 0.1)) uncertain = true;
       continue;

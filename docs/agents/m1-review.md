@@ -178,3 +178,55 @@ The reviewer also graded four of the round 3 documents without seeing the author
 | T12 | Should fix | Scans open slowly, 1.2 to 2.5 s per page, also when they have a text layer. A 312-page book took 376 s |
 
 The reviewer's verdict: reliable for digital prose in simple layouts, usable with care for clean prose scans and simple slides, not reliable for maths, papers with formulas or algorithms, programming books, textbooks with inline equations, verse drama and illustrated scans. Stored highlights should keep the source page, the box on it and the quoted text, because every engine change moves reflow positions.
+
+**What followed** The author fixed T1 to T3 and T5 to T9. T4 is partly fixed, and T10 to T12 are open.
+
+## Round 5, final blind measure
+
+A new reviewer graded 12 more documents that nobody had used, without reading the earlier grades, and repeated 9 earlier ones, with commit `cbce4dd`. **New documents: Good 2, Usable 3, Poor 4, Misleading 3, and 69 of 98 compared pages right.** The files were chosen before any was opened in the app.
+
+| New document | Type | Grade | Pages right |
+| --- | --- | --- | --- |
+| The Call of the Wild (ibiblio.org) | Novel | Good | 8 of 9 |
+| Eloquent JavaScript, chapters 2 and 3 | Programming textbook | Good | 8 of 8 |
+| Dubliners (planetebook.com) | Stories | Usable | 9 of 9 |
+| Sanche et al. (CDC, EID 26(7)) | Medical paper | Usable | 5 of 7 |
+| LibreOffice Writer Guide, chapter 1 | Manual | Usable | 8 of 8 |
+| Makers (craphound.com) | Novel | Poor | 6 of 8 |
+| Paradise Lost (planetebook.com) | Poetry | Poor | 1 of 8 |
+| On Liberty (archive.org) | Scan with handwriting | Poor | 5 of 7 |
+| Snakes (archive.org) | Illustrated scan | Poor | 6 of 8 |
+| Erdős discrepancy (arXiv 1509.05363) | Maths | Misleading | 2 of 9 |
+| BERT (ACL N19-1423) | Two-column computing | Misleading | 6 of 7 |
+| Introduction to Probability, chapter 2 | Maths textbook | Misleading | 5 of 10 |
+
+| Repeated document | Grade | Pages right |
+| --- | --- | --- |
+| Raft | Usable | 7 of 7 |
+| Think Python | Usable | 7 of 8 |
+| Mamba | Usable | 10 of 10 |
+| Homo naledi, now opens | Poor | 7 of 9 |
+| The Wizard of Oz | Poor | 7 of 10 |
+| Marton | Misleading | 7 of 8 |
+| Bedmap2 | Misleading | 7 of 8 |
+| Light and Matter | Misleading | 6 of 8 |
+| GW150914 | Misleading | 8 of 9 |
+
+One wrong passage without a note is enough for Misleading. BERT, Marton, Bedmap2 and GW150914 have one each.
+
+| ID | Severity | Finding | State |
+| --- | --- | --- | --- |
+| V1 | Blocker | "p ≠ 3" reads as "p = 3" in LaTeX files that do not name the characters of the TeX symbol font | Fixed after the review |
+| V2 | Blocker | Visible hyphens encoded as soft hyphens are lost, 321 in one novel | Fixed after the review |
+| V3 | Blocker | "√3" followed by more text reads as "3", with the root sign elsewhere | Fixed after the review |
+| V4 | Blocker | The bar of a root reads as "ffiffiffi" without a note | Shown as a picture and noted after the review |
+| V5 | Blocker | Tall signs within a line, ⋃, ∑ and ∫, move to another place in the sentence | Open |
+| V6 | Blocker | Table labels and margin captions join the sentence beside them | Open |
+| V7 | Should fix | Poetry loses its line breaks, without a note | Open |
+| V8 | Should fix | 6 of 22 notes stand at pages that are right. One note for several pages stands only at the first | Open |
+| V9 | Should fix | Signs shown as small pictures are missing from copied text | Open |
+| V10 | Should fix | Pictures of illustrated scans appear after 3 to 7 seconds | Open |
+
+V1 to V4 were fixed and checked by the lead on the same files, not by an independent reviewer. The grades above are from before those fixes and were not raised.
+
+The reviewer's verdict: plain modern prose, manuals and programming books can mostly be trusted. Check formulas and tables of papers against the original. Do not rely on it for mathematics. Poetry loses its lines. A page without a note is not proof that the page is right.

@@ -208,15 +208,17 @@ function findFractions(rules: readonly Box[], pieces: readonly Piece[], bodySize
       [above, below].every((side) => side.length > 0 && isWordlessFormula(piecesText(side))))) continue;
     const digits = (side: readonly Piece[]) => /^\d{1,4}$/.test(piecesText(side));
     let members: Piece[] = [];
-    if (above.length > 0 && below.length > 0 && (beside.length > 0 || (digits(above) && digits(below)))) members = parts;
-    else if (above.length === 0 && below.length > 0) {
-      // The bar of a root covers what stands under it.
-      const root = near.find(({ text, box, size }) => text.trim() === '√' && Math.abs(box[2] - rule[0]) < size * 0.4);
-      if (root) members = [root, ...below];
-    }
+    // The bar of a root covers what stands under it, whatever the line above ends with.
+    // Its own sign touches the bar, unlike that of a root on the next line.
+    // Below that bar, another one parts a fraction within the root.
+    const root = near.filter(({ text, box, size }) => text.trim() === '√' && Math.abs(box[2] - rule[0]) < size * 0.4 &&
+      !rules.some((other) => other[3] < rule[1] && rule[1] - other[3] < size * 1.6 && Math.abs(box[2] - other[0]) < size * 0.1 && other[2] >= rule[2] - 1))
+      .sort((a, b) => Math.abs(a.box[2] - rule[0]) - Math.abs(b.box[2] - rule[0]))[0];
+    if (root) members = below.length > 0 ? [root, ...below] : [];
+    else if (above.length > 0 && below.length > 0 && (beside.length > 0 || (digits(above) && digits(below)))) members = parts;
     if (members.length === 0) continue;
     for (const piece of members) taken.add(piece);
-    const label = above.length > 0 && below.length > 0 ? `${piecesText(above)}/${piecesText(below)}` : piecesText(members);
+    const label = !root && above.length > 0 && below.length > 0 ? `${piecesText(above)}/${piecesText(below)}` : piecesText(members);
     found.push({ rule, region: { kind: 'equation', box: union(rule, unionAll(members.map(({ box }) => box))), pieces: members, inline: 'fraction', label } });
   }
   return found;

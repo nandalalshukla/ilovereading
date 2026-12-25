@@ -26,7 +26,7 @@ import {
 import type { TextBuilder, Vocabulary } from './text.ts';
 
 /** Part of every revision ID, so changed rules never reuse old block IDs. */
-const engineVersion = 5;
+const engineVersion = 6;
 const wholePage: NormBox = [0, 0, 1, 1];
 
 type PreparedPage = {

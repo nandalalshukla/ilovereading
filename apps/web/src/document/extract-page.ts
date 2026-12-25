@@ -141,12 +141,17 @@ function needsOcr(runs: readonly TextRun[], graphics: readonly GraphicRegion[], 
 type Part = { text: string; drawn: Drawn[] | null; isUnsure: boolean };
 
 /** Gives characters with a wrong name their right one, and sets those apart that nothing can name. */
+/** Some publishers' fonts name the bar of a root, drawn in many short pieces, after the letters "ffi". */
+const rootBar = /(?:ffi|\uFB03){3,}/;
+
 function correctNames(text: string, drawn: readonly Drawn[], names: GlyphNames): Part[] {
   const parts: (Part & { drawn: Drawn[] })[] = [];
+  const found = rootBar.exec(text);
+  const bars = { from: found?.index ?? 0, to: (found?.index ?? 0) + (found?.[0].length ?? 0) };
   for (const [index, letter] of Array.from({ length: text.length }, (_, unit) => text[unit]!).entries()) {
     const glyph = drawn[index];
     const name = glyph && glyph.text.length === 1 ? names.read(glyph) : undefined;
-    const isUnsure = name === null;
+    const isUnsure = name === null || (index >= bars.from && index < bars.to);
     const own = name && name !== glyph!.text ? name : letter;
     let part = parts.at(-1);
     if (!part || (glyph && part.isUnsure !== isUnsure)) {
@@ -215,14 +220,16 @@ async function readRuns(page: PDFPageProxy, crop: Box, painted: Painted | undefi
         };
 
         const font = fontOf(item.fontName);
-        const drawn = glyphs.find(item.str, e, f);
+        const matched = glyphs.find(item.str, e, f);
+        const drawn = matched?.drawn;
+        const written = matched?.text ?? item.str;
         // Whole lines are ambiguous about direction once sideways or upside down.
         // Words in sequence let reconstruction recover it from geometry alone.
         const upright = !vertical && uy === 0 && ux > 0;
         // Vertical writing reads like lines that are turned to run down the page.
         const angle = vertical ? 90 : (360 - Math.round(Math.atan2(uy, ux) * 180 / Math.PI)) % 360;
-        const pieces = upright || vertical ? [item.str] : splitWords(item.str);
-        let offset = item.str.length - item.str.trimStart().length;
+        const pieces = upright || vertical ? [written] : splitWords(written);
+        let offset = written.length - written.trimStart().length;
         if (upright || vertical) offset = 0;
         const parts = pieces.flatMap((text): (Part & { box: Box })[] => {
           const start = offset;
@@ -230,7 +237,7 @@ async function readRuns(page: PDFPageProxy, crop: Box, painted: Painted | undefi
           const own = drawn?.slice(start, offset) ?? null;
           const corrected = own ? correctNames(text, own, names) : [{ text, drawn: null, isUnsure: false }];
           if (corrected.length === 1) {
-            return [{ ...corrected[0]!, box: boxAt(start / item.str.length, (start + text.trimEnd().length) / item.str.length) }];
+            return [{ ...corrected[0]!, box: boxAt(start / written.length, (start + text.trimEnd().length) / written.length) }];
           }
           const along = ([x, y]: Glyph['from']) => vertical ? (f - y) / item.height : ((x - e) * ux + (y - f) * uy) / item.width;
           return corrected.flatMap((part) => {
@@ -351,7 +358,7 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
     if (!painted.complete || !found.complete) warnings.push('graphics-unreadable');
     if (line.uncertain && !warnings.includes('meaning-marks-lost')) warnings.push('meaning-marks-lost');
   }
-  if (looksGarbled(runs.map((run) => run.text).join(' '))) warnings.push('possible-garbled-text');
+  if (runs.some(({ text }) => rootBar.test(text)) || looksGarbled(runs.map((run) => run.text).join(' '))) warnings.push('possible-garbled-text');
   if (needsOcr(runs, graphics, width, height)) warnings.push('ocr-required');
   const { visible, entries } = await readAnnotations(page, crop, (box) => canonicalBox(box, crop), signal);
   if (visible) warnings.push('annotations-not-in-text');

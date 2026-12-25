@@ -166,6 +166,17 @@ export class LineMarks {
       (middle(other) < from ? from - other.to < size * 0.7 : middle(other) > to && other.from - to < size * 0.7));
   }
 
+  /** Parts the sentence that follows a root from what stands under its bar, so the root can be shown whole. */
+  #cutAfter(rule: Extent, below: readonly PlacedGlyph[]) {
+    for (const run of [...this.#runs]) {
+      if (run.from > rule.to || run.to < rule.to) continue;
+      const glyphs = this.#glyphsOf(run);
+      if (!glyphs?.some((glyph) => below.includes(glyph))) continue;
+      const cut = glyphs.findIndex((glyph) => middle(glyph) > rule.to + 0.3);
+      if (cut > 0) this.#split(run, glyphs, [cut]);
+    }
+  }
+
   /** Writes a short bar over a few letters into the text, because the letters mean something else without it. */
   overline(vectors: readonly Shape[]) {
     for (const shape of vectors) {
@@ -183,10 +194,15 @@ export class LineMarks {
       const isOverLetters = !isUnderline && below.every(({ low, size }) => level - low < size * 0.9);
       const standsOn = near.filter((glyph) => glyph.low > level - glyph.size * 0.1 && glyph.low < level + glyph.size * 0.6 &&
         !(glyph.low > level + glyph.size * 0.25 && isOverLetters && this.#goesOnBeside(glyph, rule)));
-      if (below.length === 0 || below.length > maxOverlined || standsOn.length > 0) continue;
+      if (below.length === 0) continue;
       const { size } = below[0]!;
       const isRoot = this.#glyphs.some(({ text, to, low }) => text === '√' && Math.abs(to - rule.from) < size * 0.4 && Math.abs(level - low) < size * 1.5);
-      if (isRoot || Math.abs(Math.min(...below.map(({ from }) => from)) - rule.from) > size * 0.35 ||
+      if (isRoot) {
+        this.#cutAfter(rule, below);
+        continue;
+      }
+      if (below.length > maxOverlined || standsOn.length > 0) continue;
+      if (Math.abs(Math.min(...below.map(({ from }) => from)) - rule.from) > size * 0.35 ||
         Math.abs(Math.max(...below.map(({ to }) => to)) - rule.to) > size * 0.35) continue;
       this.#used.add(shape);
       const wanted = new Set(below);

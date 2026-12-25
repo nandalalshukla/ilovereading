@@ -4,15 +4,30 @@
 
 ## Verdict
 
-The core idea works in desktop browsers. A PDF the app has never seen can be read as a reflowed book, with English text recognition and a dictionary, with the network switched off. No dependency has to be replaced, except the page-flip library, which was rejected.
+The app works as planned in desktop browsers: a PDF it has never seen opens as a reflowed book, with English text recognition and a dictionary, with the network switched off. No dependency has to be replaced, except the page-flip library, which was rejected.
 
-Three things are not proven, and they decide how risky M2 is:
+**The quality of the reflowed text depends on the kind of document.** An independent reviewer compared 12 new documents with their originals. 69 of 98 pages were right.
 
-1. **Real documents.** Every test PDF is synthetic. No published novel, LaTeX paper or real scan has been measured.
-2. **Real phones.** Nothing ran on an iPhone, an Android phone or real Safari.
-3. **Very large files in long sessions.** Memory grows with each page viewed, and WebKit crashed on the 252 MB, 1,000-page file.
+| Kind of document | Today |
+| --- | --- |
+| Modern novels, manuals, programming books | Mostly reliable |
+| Two-column papers | Good to read. Check formulas and tables in the original |
+| Old scans | Readable in part. The reader says so |
+| Poetry and verse drama | Line breaks are lost, without a note |
+| Mathematics and physics | Not reliable. A sign can change or move without a note |
 
-Recommendation: spend the first days of M2 on ten to twenty real documents and two real phones, before building the library.
+The original page is always one press away and is never changed.
+
+Three more things are not proven:
+
+1. **Real phones.** Nothing ran on an iPhone, an Android phone or real Safari.
+2. **Very large files in long sessions.** Memory grows with each page viewed, and WebKit crashed on the 252 MB, 1,000-page file.
+3. **Assistive technology.** Names, roles and focus are tested. No screen reader was used.
+
+**Recommendation** Accept M1 as a feasibility result and start M2, the library, on two conditions:
+
+- Stored highlights and positions keep the original page, the place on it and the quoted words. Every improvement to the text changes the reflowed positions, so those can only be a cache.
+- Reconstruction stays open work, measured by blind review. Until formulas are safe, mathematical documents should open in the original view.
 
 ## The M1 checklist
 
@@ -20,8 +35,8 @@ Recommendation: spend the first days of M2 on ten to twenty real documents and t
 | --- | --- | --- |
 | Local picker, page count, text with positions, original view | Works | `tests/pdf-inspection.spec.ts` |
 | Reflow of a clean novel | Works. 0.010% character errors, one wrong hyphen | [Reconstruction](agents/reconstruction.md) |
-| Two columns, figures, equations, tables | Works on fixtures. Uncertain layouts become a picture or carry a warning | Same |
-| Local OCR, only where needed, forced option | Works. At most 0.4% character errors on five synthetic scans at 200 dpi | [OCR](agents/ocr-quality.md) |
+| Two columns, figures, equations, tables | Works on fixtures, partly on real documents. Uncertain layouts usually become a picture or carry a note | [Review](agents/m1-review.md) |
+| Local OCR, only where needed, forced option | Works. At most 0.4% character errors on five synthetic scans at 200 dpi. Real old scans are much worse | [OCR](agents/ocr-quality.md) |
 | Mixed pages without duplicated text | Works on fixtures | Same |
 | Selectable text, changing font and window, stable highlight and position | Works in three browser engines | [Reflow](agents/reflow.md) |
 | Page turn and reduced motion | Works with a small CSS turn. `page-flip` rejected | [ADR 0007](adr/0007-pagination-and-page-turn.md) |
@@ -51,28 +66,37 @@ Not measured: offline start time, search, anything on a phone.
 
 ## What the independent reviews changed
 
-QA and UI reviewers who had not written the code tested two builds. [Their findings](agents/m1-review.md) matter for planning, because the authors' own tests passed both times.
+Reviewers who had not written the code tested five builds. [Their findings](agents/m1-review.md) matter for planning, because the authors' own tests passed every time.
 
-- Round 1 found nine ways to lose or reorder content while the app said that nothing was left out.
-- Round 2 used new documents. It confirmed most fixes and found six more, two of them caused by the fixes.
-- The reading-order rules were then replaced by one policy: read down unless there is proof of rows, and show a picture or a warning when unsure. A generator of random layouts now tests it.
+- Rounds 1 and 2 used made-up documents. They found 15 ways to lose or reorder content while the app said that nothing was wrong.
+- Round 3 used 16 real documents: none was Good, and 9 misled the reader.
+- After the fixes, the author graded the same files as 9 Good and none misleading. Round 4 took 16 new files and found 4 Good and 6 misleading, and one did not open.
+- Round 5, after more fixes, took 12 new files: 2 Good, 3 Usable, 4 Poor and 3 misleading. All opened.
 
-On 10,000 random digital pages, 4 came out in a wrong order without a warning, against 2,432 before. On 2,500 pages as recognized words it was 10, against 597. The author of the rules also wrote that generator, so expect real documents to do worse.
+The samples are small and differ in difficulty, so rounds 4 and 5 do not show a trend. Four causes from round 5 were fixed afterwards. That was checked on the same files only, so the grades stand.
 
-**Lesson for M2 and M3** Keep an independent review with new documents at each milestone. Do not trust fixture scores alone.
+**Lesson for M2 and M3** Never accept the author's own grades. Measure with documents that nobody on the project has used.
 
 ## Known limits
 
 Readers can still be misled in these cases, without a warning:
 
-- A rare wrong reading order, at the rates above.
-- Some damage in compressed pictures, and changed bytes that still decode.
-- Text hidden under a black box in the PDF is extracted and shown.
+- Tall signs within a line, such as ∑, ∫ and ⋃, can stand in another place in the sentence.
+- Table labels and margin captions can join the sentence beside them.
+- Words that recognition misreads with high confidence.
+- Poetry runs on without its line breaks.
+- Signs shown as small pictures are missing from copied text.
+- A wrong reading order on an unusual layout.
 - Tick marks in a symbol font without a character map read as letters.
 - Raised and crossed-out text on scans is read as ordinary text.
+- Some damage in compressed pictures, and changed bytes that still decode.
+- Text hidden under a black box in the PDF is extracted and shown.
 
 These cases are visible to the reader or only inconvenient:
 
+- Old scans open slowly, about 1 to 2.5 s per page. A 312-page book took 376 s.
+- Text beside drawings in old scans is often shown as cut-up pictures.
+- About a quarter of the notes about doubtful pages stand at pages that are right.
 - Password-protected PDFs cannot be opened in the reader yet.
 - The reader accepts 32 MB. Storage opens larger files, but the two are not connected yet.
 - Upside-down scans are not turned automatically. They are flagged as unreliable.
@@ -81,13 +105,14 @@ These cases are visible to the reader or only inconvenient:
 
 ## Decisions for the owner
 
-1. **Accept M1 and start M2?** The recommendation is yes, with real documents and phones first.
-2. **Quality thresholds.** Proposed: at most 2% character errors on the scan fixtures, a scan warning below a mean confidence of 80, and at least 98% of random column prose correct as text.
-3. **Recognition resolution.** Proposed: 200 dpi, at most 4 million pixels per page.
-4. **Large files.** Accept memory that grows with the pages viewed in M1, and give the reader a reopen limit in M2?
-5. **Liberation fonts.** PDF.js includes them under GPL v2 with a font exception. They are not shipped, so a PDF that names Helvetica or Arial without containing it is drawn in a system font. Ship them or not?
-6. **Dictionary privacy.** Before the offline files are saved, a lookup asks the server for a slice of about 660 entries, which hints at the word. Should lookup wait until the full dictionary is saved?
-7. **Reference devices.** Which phones and browser versions must work?
+1. **Accept M1 and start M2?** The recommendation is yes, on the two conditions above, with two real phones early.
+2. **Which documents must the beta handle?** Proposed: prose first. Mathematics and poetry open in the original view until they are safe.
+3. **Quality thresholds.** Proposed: at most 2% character errors on the scan fixtures, a scan warning below a mean confidence of 80, and for M3 at least 90% of pages right on new prose documents, graded blind.
+4. **Recognition resolution.** Proposed: 200 dpi, at most 4 million pixels per page.
+5. **Large files.** Accept memory that grows with the pages viewed in M1, and give the reader a reopen limit in M2?
+6. **Liberation fonts.** PDF.js includes them under GPL v2 with a font exception. They are not shipped, so a PDF that names Helvetica or Arial without containing it is drawn in a system font. Ship them or not?
+7. **Dictionary privacy.** Before the offline files are saved, a lookup asks the server for a slice of about 660 entries, which hints at the word. Should lookup wait until the full dictionary is saved?
+8. **Reference devices.** Which phones and browser versions must work?
 
 ## Try it
 
@@ -100,6 +125,6 @@ pnpm preview
 Open `/app` at the address that `pnpm preview` prints.
 
 1. **Reader** Open the sample novel, turn pages, select a sentence and highlight it, then change the text size.
-2. **Reader** Open one of your own PDFs. Press **About** or **Check text** to see what was left out.
+2. **Reader** Open one of your own PDFs. Grey notes mark doubtful pages. Press **Check text** to see what was left out. `node scripts/document-report.mjs <folder>` prints counts for a whole folder.
 3. **Offline use** Press **Save for offline use**, switch the network off, reload, and open another PDF.
 4. **Storage** Add a PDF, close the tab during the copy, and open it again.
