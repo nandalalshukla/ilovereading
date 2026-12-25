@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { writePdf } from './reflow-pdf';
 
 const novel = fileURLToPath(new URL('../apps/web/public/fixtures/novel.pdf', import.meta.url));
 
@@ -96,7 +97,7 @@ function longPdf(pageCount: number) {
     });
     return lines.join('\n');
   });
-  const objects = [
+  return writePdf([
     '<< /Type /Catalog /Pages 2 0 R >>',
     `<< /Type /Pages /Kids [${pages.map((_, index) => `${4 + index * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
@@ -104,18 +105,7 @@ function longPdf(pageCount: number) {
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`,
       `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
     ]),
-  ];
-  let pdf = '%PDF-1.4\n';
-  const offsets = objects.map((body, index) => {
-    const offset = pdf.length;
-    pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
-    return offset;
-  });
-  const xref = pdf.length;
-  pdf += `xref\n0 ${offsets.length + 1}\n0000000000 65535 f\r\n`;
-  pdf += offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n\r\n`).join('');
-  pdf += `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(pdf, 'latin1');
+  ]);
 }
 
 type LayoutTiming = { duration: number; pages: number; blocks: number; busy: number; longest: number };
@@ -351,6 +341,32 @@ test.describe('reading a local PDF as a book', () => {
     await page.getByRole('button', { name: 'Sample novel' }).click();
     await expect(pageStatus(page)).toContainText('Pages 1–2');
   });
+});
+
+test('offers the original pages when the PDF opens but its text cannot be prepared', async ({ page }) => {
+  await page.goto('/app#reader');
+  // The part of the app that prepares the text does not arrive.
+  await page.route('**/assets/recognize-page*', (route) => route.abort());
+  await page.getByLabel('Open a PDF').setInputFiles(fixture('two-column.pdf'));
+  await expect(page.getByRole('alert')).toHaveText('The PDF opened, but its text could not be prepared for reading as a book. You can still read the original pages.');
+  expect(await hasFocus(page)).toBe(true);
+  const button = page.getByRole('button', { name: 'View original pages' });
+  await button.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Original page 1 of 2' });
+  await expect.poll(() => dialog.getByRole('img').evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    return data.some((value, index) => index % 4 === 0 && value < 128 && data[index + 3] === 255);
+  })).toBe(true);
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByRole('dialog', { name: 'Original page 2 of 2' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
+});
+
+test('says that a file is damaged when it cannot be opened at all', async ({ page }) => {
+  await page.goto('/app#reader');
+  await page.getByLabel('Open a PDF').setInputFiles(fixture('corrupt.pdf'));
+  await expect(page.getByRole('alert')).toHaveText('This PDF is damaged or incomplete, so it could not be opened. Try another copy of the file.');
 });
 
 test.describe('reduced motion', () => {

@@ -231,6 +231,30 @@ describe('marks in lines of text', () => {
     expect([graphics, warnings]).toEqual([[], []]);
   });
 
+  test('bars over two letters of one run both stay', async () => {
+    const { items, operators } = line('Let A and B be true');
+    const { runs } = await extract({ items, operators: [...operators, rectangle(140, 608, 145, 608.5), rectangle(170, 608, 175, 608.5)] });
+    expect(runs.map(({ text }) => text).join('')).toBe('Let A\u0305 and B\u0305 be true');
+  });
+
+  test('an underline is no bar over the line below', async () => {
+    const [above, below] = [line('Clark (1996)', 611), line('Let A be true', 600)];
+    const { runs, warnings } = await extract({
+      items: [...above.items, ...below.items], operators: [...above.operators, ...below.operators, rectangle(150, 609, 180, 609.5)],
+    });
+    expect(runs.map(({ text }) => text).join('')).not.toContain('\u0305');
+    expect(warnings).toEqual([]);
+  });
+
+  test('text outside the clip is noted but not read', async () => {
+    const [shown, hidden] = [line('Over the mountains'), line('Figure 7', 300)];
+    const { runs, unseen } = await extract({
+      items: [...shown.items, ...hidden.items],
+      operators: [...shown.operators, [OPS.save, []], [OPS.clip, []], rectangle(100, 500, 500, 650, OPS.endPath), ...hidden.operators, [OPS.restore, []]],
+    });
+    expect([runs, unseen].map((own) => own?.map(({ text }) => text))).toEqual([['Over the mountains'], ['Figure 7']]);
+  });
+
   test('letters of one width show a typewriter face without a name', async () => {
     const { items, operators } = line('return value');
     expect((await extract({ items, operators })).runs[0]!.monospaced).toBe(true);

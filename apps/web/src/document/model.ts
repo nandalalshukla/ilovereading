@@ -30,6 +30,8 @@ export type TextRun = {
   struck?: true;
   /** Degrees that text of the file is turned clockwise on the unrotated page. Absent for upright and for recognized text. */
   angle?: number;
+  /** The file gives these characters a name that their shape contradicts, so only a picture shows them right. */
+  unsure?: true;
 };
 
 export type GraphicKind = 'image' | 'vector';
@@ -63,6 +65,8 @@ export type SourcePage = {
   /** The page's /Rotate entry, clockwise. A hint for which way its text reads. */
   rotation?: 0 | 90 | 180 | 270;
   runs: TextRun[];
+  /** Text of the file that the page does not show, such as what lies outside the frame of a figure. */
+  unseen?: TextRun[];
   graphics: GraphicRegion[];
   /** Form entries, comments and stamps, without those that only mark text of the page. */
   entries?: PageEntry[];
@@ -148,11 +152,12 @@ export type Block = TextBlock | RegionBlock;
 /** Where every run on a page went. Nothing may disappear without an entry. */
 export type PageCoverage = {
   pageIndex: number;
+  /** All runs of the page, seen and unseen. */
   totalRuns: number;
   inBlocks: number;
   inRegions: number;
-  /** Repeated running headers, footers and page numbers, with their text retained. */
-  excluded: { text: string; bbox: NormBox; reason: 'running-header' | 'running-footer' | 'page-number' }[];
+  /** Repeated running headers, footers and page numbers, and text that the page does not show, all retained here. */
+  excluded: { text: string; bbox: NormBox; reason: 'running-header' | 'running-footer' | 'page-number' | 'not-visible' }[];
   /** Drawing left out of the text. Anything that may carry meaning also sets a warning. */
   omittedGraphics?: { bbox: NormBox; reason: 'decoration' | 'bullet' | 'text-background' | 'unplaced' }[];
   warnings: PageWarning[];

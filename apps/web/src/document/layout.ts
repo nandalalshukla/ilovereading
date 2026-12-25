@@ -33,11 +33,15 @@ export type Region = {
   label?: string;
   loss?: NonNullable<RegionBlock['loss']>;
   /** Lines of a paragraph that are shown as a picture, so the text around it does not go on past it. */
-  isText?: true;
+  isText?: 'prose' | 'code';
 };
 
 /** Neighbouring pieces on one line without a wide gap, and the small pictures between them. */
-export type Segment = { pieces: Piece[]; box: Box; size: number; inline?: Region[] };
+export type Segment = {
+  pieces: Piece[]; box: Box; size: number; inline?: Region[];
+  /** A term with the first line of its definition. */
+  opensEntry?: true;
+};
 export type Row = { segments: Segment[]; box: Box; size: number; text: string; bold: boolean };
 
 export type RegionElement = {

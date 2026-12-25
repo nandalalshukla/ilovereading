@@ -59,7 +59,9 @@ export function ScrollView({ layout, place, onPlace, renderPage, ref }: {
     const block = element?.querySelector<HTMLElement>(`[data-block-index="${start.blockIndex}"]`);
     if (!element || !block) return;
     const isFirst = start.blockIndex === 0 && start.offset === 0;
-    let top = block.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
+    // Who starts at a block has not seen the notice before it.
+    const notice = start.offset === 0 ? element.querySelector(`[data-notice="${start.blockIndex}"]`) : null;
+    let top = (notice ?? block).getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
     if (start.offset > 0) top += lineTop(block, start.offset);
     element.scrollTop = isFirst ? 0 : top - geometry.marginTop / 2;
     settledTop.current = element.scrollTop;

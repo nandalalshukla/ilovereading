@@ -160,6 +160,12 @@ export class LineMarks {
     }
   }
 
+  /** Whether the line of a glyph goes on right outside the bar. A numerator is no longer than its bar. */
+  #goesOnBeside({ low, size }: PlacedGlyph, { from, to }: Extent) {
+    return this.#glyphs.some((other) => other.visible && Math.abs(other.low - low) < size * 0.05 && Math.abs(other.size - size) < size * 0.1 &&
+      (middle(other) < from ? from - other.to < size * 0.7 : middle(other) > to && other.from - to < size * 0.7));
+  }
+
   /** Writes a short bar over a few letters into the text, because the letters mean something else without it. */
   overline(vectors: readonly Shape[]) {
     for (const shape of vectors) {
@@ -171,8 +177,13 @@ export class LineMarks {
       const near = this.#glyphs.filter((glyph) => glyph.visible && middle(glyph) > rule.from - 0.3 && middle(glyph) < rule.to + 0.3 &&
         Math.abs(level - glyph.low) < glyph.size * 1.3);
       const below = near.filter(({ low, size }) => level - low > size * 0.5 && level - low < size * 1.15);
-      // What stands on the bar makes it a fraction or an underline.
-      if (below.length === 0 || below.length > maxOverlined || near.some(({ low, size }) => low > level - size * 0.1 && low < level + size * 0.6)) continue;
+      // What stands on the bar makes it a fraction or an underline, but not the line of text above it.
+      const above = near.filter(({ low }) => low > level);
+      const isUnderline = Math.abs(Math.min(...above.map(({ from }) => from)) - rule.from) < 0.5 && Math.abs(Math.max(...above.map(({ to }) => to)) - rule.to) < 0.5;
+      const isOverLetters = !isUnderline && below.every(({ low, size }) => level - low < size * 0.9);
+      const standsOn = near.filter((glyph) => glyph.low > level - glyph.size * 0.1 && glyph.low < level + glyph.size * 0.6 &&
+        !(glyph.low > level + glyph.size * 0.25 && isOverLetters && this.#goesOnBeside(glyph, rule)));
+      if (below.length === 0 || below.length > maxOverlined || standsOn.length > 0) continue;
       const { size } = below[0]!;
       const isRoot = this.#glyphs.some(({ text, to, low }) => text === '√' && Math.abs(to - rule.from) < size * 0.4 && Math.abs(level - low) < size * 1.5);
       if (isRoot || Math.abs(Math.min(...below.map(({ from }) => from)) - rule.from) > size * 0.35 ||
@@ -186,7 +197,10 @@ export class LineMarks {
         // One flag for each plain character, because one character of the run may stand for several.
         const isBelow = glyphs.flatMap((glyph) => {
           const isWanted = wanted.delete(glyph);
-          return Array.from({ length: glyph.text.length }, () => isWanted);
+          const flags = Array.from({ length: glyph.text.length }, () => isWanted);
+          // The next bar over this run must find its glyphs again.
+          if (isWanted) glyph.text += combiningOverline;
+          return flags;
         });
         let at = 0;
         const text = entry.run.text.replace(/\S/gu, (letter) => {

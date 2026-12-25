@@ -8,8 +8,9 @@ All files are in `apps/web/src/reflow/`.
 
 | File | Use |
 | --- | --- |
-| `open-book.ts` | `openBook(source, signal, onProgress)`. `readDocument` wires in OCR per page and reports each page as it starts. Aborting the signal ends the PDF worker, even a busy one (`storage/owned-pdf.ts`). |
-| `book-facts.ts`, `book-context.ts` | Worked out once per book: page sizes, notices about missing content by block, and text that stands apart. Pages read them from a React context. |
+| `open-book.ts` | `openBook(source, signal, onProgress)`. `readDocument` wires in OCR per page and reports each page as it starts. Aborting the signal ends the PDF worker, even a busy one (`storage/owned-pdf.ts`). If the PDF opens but its text cannot be rebuilt, the result has `document: null` and the reader offers the original pages. |
+| `book-facts.ts`, `book-context.ts` | Worked out once per book: page sizes, notices by block, and text that stands apart. Pages read them from a React context. |
+| `page-doubts.ts` | Pure. Turns page warnings into sentences for the reader, one for each row of pages. |
 | `locator.ts` | Pure. `createLocator`, `createPosition`, `resolveLocator` (`verified`, `moved` or `unresolved`), `sourceBoxes`, `quoteText`. |
 | `paginate.ts` | Pure page cutting from measured blocks, whole-line spacing, chapter starts and text pieces for highlights and styles. `layout-document.tsx` does the measuring. |
 | `page-content.tsx` | Blocks as elements, for the page and for measuring. |
@@ -24,6 +25,20 @@ The app hides the reader instead of closing it when another view opens. `useStag
 Focus must never fall to `<body>`, because the arrow keys stop working there. Use `ActionButton` for buttons that can become unavailable. `reader.tsx` returns the focus to the page area when a focused element is removed, and `paged-view.tsx` does so before a page becomes inert.
 
 Each layout adds a `reflow-layout` performance measure with page count, busy time and longest batch.
+
+## Notices on the page
+
+A notice says in plain words what may be wrong with the text of a PDF page and has a button that opens that page. `startNotices` stand before the text, `notices` after it or at the exact place where something is missing.
+
+- **Place** The notice comes before the first block of the page. If the page starts inside a paragraph, it comes before that paragraph. It never separates a heading from its text or a picture from its caption.
+- **Rows** A warning on pages in a row is said once, at the first page, with all page numbers. One page without the warning does not end a row, and pages without text are not counted. A reader who opens the book in the middle of a row does not see the notice. “Check text” still lists every page.
+- **Whole book** A warning on at least 80% of the text pages, in a book of four or more, is said once at the start of the book.
+- **One notice for a page** All warnings that begin on a page share one notice, together with its page-level message about missing content. Marks at an exact place stay there.
+- **Pictures** A page shown only as a picture gets no such notice, because the reader sees the original.
+- **Not book text** Notices have no `data-block-id`, so selection, copying, highlights and the position pass over them. They have the role `note` and a name that says they are not part of the book.
+- **Paging** A start notice is a fragment of its own (`Fragment.notice`) and stays with at least the first lines of its text. Where a page has no room for both, it takes a short form of one button, and a screen reader still gets the whole message. A mark for missing content is held by the last lines of the text before it (`holdsNext`).
+
+`low-confidence-ocr` and text read from a scan are separate messages. `prose-in-picture` is only in the panel. A new `PageWarning` needs an entry in `kinds` in `page-doubts.ts`, or it stays behind “Check text”.
 
 ## Measurements
 
@@ -41,6 +56,8 @@ Repagination of the long book after a font change had a longest frame of 17 ms i
 Text contrast is at least 11:1 on every paper, secondary text at least 5.8:1, and highlighted text at least 7.4:1.
 
 ## Failed or unproven
+
+- A page can still hold only a mark for missing content when that mark is the last block of the book and follows a picture.
 
 - No test on a real phone. Headless browsers have no long-press selection, so the phone test sets the selection after a real touch. The system's own selection handles and menu are untested, most importantly on iOS Safari.
 - No test with a real screen reader. Only the accessibility tree was checked, in Chromium, Firefox and WebKit for crossed-out words. A paragraph cut by a page is read as two paragraphs.
@@ -62,7 +79,7 @@ Text contrast is at least 11:1 on every paper, secondary text at least 5.8:1, an
 ```sh
 pnpm exec vitest run apps/web/src/reflow
 READER_OUT_DIR=dist-reflow pnpm build
-READER_OUT_DIR=dist-reflow E2E_PORT=4175 pnpm test:e2e tests/reflow.spec.ts
+READER_OUT_DIR=dist-reflow E2E_PORT=4175 pnpm test:e2e tests/reflow.spec.ts tests/reflow-notices.spec.ts
 ```
 
 Vite 8.4 allows one preview per project. The last command fails with "Found another Vite preview process" while another builder's tests run, so run browser suites one at a time.

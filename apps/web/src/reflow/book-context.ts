@@ -10,4 +10,4 @@ export type PageSource = {
 /** Absent while measuring, when pictures only need to hold their space. */
 export const SourceContext = createContext<PageSource | null>(null);
 
-export const FactsContext = createContext<BookFacts>({ pageSizes: new Map(), notices: new Map(), apart: new Set() });
+export const FactsContext = createContext<BookFacts>({ pageSizes: new Map(), startNotices: new Map(), notices: new Map(), apart: new Set() });

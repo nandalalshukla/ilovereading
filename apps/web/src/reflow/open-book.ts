@@ -18,6 +18,9 @@ export type OpenBook = {
   facts: BookFacts;
 };
 
+/** The file opens, but its text could not be rebuilt. The original pages can still be shown. */
+export type PagesOnly = { pdf: PDFDocumentProxy; document: null };
+
 export class BookError extends Error {}
 
 const sampleMissing = 'The sample could not be loaded. Check your connection and try again.';
@@ -59,8 +62,23 @@ async function sourceBlob(source: BookSource, signal: AbortSignal): Promise<Blob
   throw new BookError(sampleMissing);
 }
 
+async function rebuild(pdf: PDFDocumentProxy, signal: AbortSignal, onProgress: OnProgress): Promise<OpenBook> {
+  const document = await readDocument(pdf, signal, onProgress);
+  const pageSizes = new Map<number, SourcePageSize>();
+  const picturePages = new Set(document.blocks.flatMap((block) => (
+    (block.type === 'region' ? block.sources : block.inlineRegions ?? []).map(({ pageIndex }) => pageIndex)
+  )));
+  for (const pageIndex of picturePages) {
+    signal.throwIfAborted();
+    // A page that cannot be measured still gets a placeholder and its original-page action.
+    const size = await sourcePageSize(pdf, pageIndex).catch(() => undefined);
+    if (size) pageSizes.set(pageIndex, size);
+  }
+  return { pdf, document, facts: bookFacts(document, pageSizes) };
+}
+
 /** The caller owns the book until it aborts the signal, which also stops the PDF worker. */
-export async function openBook(source: BookSource, signal: AbortSignal, onProgress: OnProgress): Promise<OpenBook> {
+export async function openBook(source: BookSource, signal: AbortSignal, onProgress: OnProgress): Promise<OpenBook | PagesOnly> {
   let opened: OwnedPdf | undefined;
   const close = () => opened?.close();
   signal.addEventListener('abort', close, { once: true });
@@ -74,25 +92,21 @@ export async function openBook(source: BookSource, signal: AbortSignal, onProgre
     signal.throwIfAborted();
     const pdf = await opened.promise;
     signal.throwIfAborted();
-    const document = await readDocument(pdf, signal, onProgress);
-    const pageSizes = new Map<number, SourcePageSize>();
-    const picturePages = new Set(document.blocks.flatMap((block) => (
-      (block.type === 'region' ? block.sources : block.inlineRegions ?? []).map(({ pageIndex }) => pageIndex)
-    )));
-    for (const pageIndex of picturePages) {
+    const book = await rebuild(pdf, signal, onProgress).catch((): PagesOnly => {
       signal.throwIfAborted();
-      // A page that cannot be measured still gets a placeholder and its original-page action.
-      const size = await sourcePageSize(pdf, pageIndex).catch(() => undefined);
-      if (size) pageSizes.set(pageIndex, size);
-    }
+      return { pdf, document: null };
+    });
     signal.throwIfAborted();
-    return { pdf, document, facts: bookFacts(document, pageSizes) };
+    return book;
   } catch (error) {
     signal.removeEventListener('abort', close);
     close();
     if (error instanceof BookError || signal.aborted) throw error;
     if (error instanceof Error && error.name === 'PasswordException') {
       throw new BookError('This PDF is password-protected. This app cannot open it yet.', { cause: error });
+    }
+    if (error instanceof Error && error.name === 'InvalidPDFException') {
+      throw new BookError('This PDF is damaged or incomplete, so it could not be opened. Try another copy of the file.', { cause: error });
     }
     throw new BookError('The PDF could not be opened. Try a different file.', { cause: error });
   }

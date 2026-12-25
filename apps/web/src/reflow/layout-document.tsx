@@ -5,10 +5,11 @@ import type { ReflowDocument } from '../document/model';
 import { FactsContext } from './book-context';
 import type { BookFacts } from './book-facts';
 import { PageContent } from './page-content';
-import { chapterStarts, createChunker, createPaginator, joinsNext, keepsWithNext } from './paginate';
+import { chapterStarts, createChunker, createPaginator, joinsNext, keepsWithNext, marksLoss, wholeBlock } from './paginate';
 import type { BookPage, Fragment } from './paginate';
 import { typography } from './settings';
 import type { Geometry, ReaderSettings } from './settings';
+import { regionActionSize } from './source-geometry';
 import { evenLines, measureLines, offsetBelow } from './text-lines';
 
 export type BookLayout = {
@@ -31,7 +32,7 @@ const nextTask = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); 
 /** A picture's link after its caption, and notices, stay on the same page as the end of the block. */
 function heightBelow(element: Element) {
   let height = 0;
-  for (let next = element.nextElementSibling; next && !next.matches('ul, [data-block-index]'); next = next.nextElementSibling) {
+  for (let next = element.nextElementSibling; next && !next.matches('ul, [data-block-index], [data-notice]'); next = next.nextElementSibling) {
     height += next.getBoundingClientRect().height;
   }
   return height;
@@ -55,6 +56,11 @@ export async function layoutDocument({ document: book, host, geometry, settings,
     ? createChunker(geometry.pageHeight)
     : createPaginator(geometry.contentHeight, geometry.line);
   const starts = chapterStarts(blocks);
+  const isMark = (index: number) => marksLoss(blocks, index);
+  const holdsMark = (index: number) => isMark(index + 1) && (isMark(index) || isTextBlock(blocks[index]!));
+  /** A mark that no running text holds, because it follows a picture or a heading, stays with the text below. */
+  const staysWithNext = (index: number) => keepsWithNext(blocks, index)
+    || (isMark(index) && index < blocks.length - 1 && !['paragraph', 'listItem', 'caption'].includes(blocks[index - 1]?.type ?? ''));
 
   const column = document.createElement('div');
   column.className = 'reflow-measure reflow-text';
@@ -72,11 +78,11 @@ export async function layoutDocument({ document: book, host, geometry, settings,
       const batchStart = performance.now();
       const fragments: Fragment[] = [];
       let characters = 0;
-      // A batch never ends on a heading, which is placed only once its text is measured.
-      while (next < blocks.length && (characters < batchCharacters || keepsWithNext(blocks, next - 1))) {
+      // A batch never ends on a block that is placed only once the next one is measured.
+      while (next < blocks.length && (characters < batchCharacters || staysWithNext(next - 1) || holdsMark(next - 1))) {
         const block = blocks[next]!;
         const length = isTextBlock(block) ? block.text.length : 0;
-        fragments.push({ blockIndex: next, start: 0, end: length, isStart: true, isEnd: true, above: 0, below: 0 });
+        fragments.push(...wholeBlock(blocks, next, facts));
         characters += length + 40;
         next += 1;
       }
@@ -87,12 +93,21 @@ export async function layoutDocument({ document: book, host, geometry, settings,
       ));
       // A hidden reader has no sizes to measure. It is laid out when it is shown again.
       if (column.getClientRects().length === 0) throw new DOMException('The reader is hidden.', 'AbortError');
-      const elements = [...column.querySelectorAll<HTMLElement>('[data-block-index]')];
+      const elements = [...column.querySelectorAll<HTMLElement>('[data-block-index], [data-notice]')];
       elements.forEach((element, index) => {
-        const { blockIndex, end } = fragments[index]!;
+        const { blockIndex, end, notice } = fragments[index]!;
         const block = blocks[blockIndex]!;
         const textHeight = element.getBoundingClientRect().height;
         const height = textHeight + heightBelow(element);
+        const gap = parseFloat(getComputedStyle(element).marginTop) || 0;
+        const startsPage = starts.has(blockIndex);
+        if (notice) {
+          paginator.add({
+            blockIndex, gap, height: textHeight, length: 0, keepWithNext: true, joinsNext: false, startsPage, lines: null, offsetAtLine: () => 0,
+            notice: { compactHeight: regionActionSize },
+          });
+          return;
+        }
         let lines: number[] | undefined;
         const measuredLines = () => {
           if (lines) return lines;
@@ -103,12 +118,13 @@ export async function layoutDocument({ document: book, host, geometry, settings,
         };
         paginator.add({
           blockIndex,
-          gap: parseFloat(getComputedStyle(element).marginTop) || 0,
+          gap,
           height,
           length: end,
-          keepWithNext: keepsWithNext(blocks, blockIndex) && !starts.has(blockIndex + 1),
+          keepWithNext: staysWithNext(blockIndex) && !starts.has(blockIndex + 1),
+          holdsNext: holdsMark(blockIndex),
           joinsNext: joinsNext(blocks, blockIndex) && !starts.has(blockIndex + 1),
-          startsPage: starts.has(blockIndex),
+          startsPage,
           lines: end > 0 ? measuredLines : null,
           offsetAtLine: (line) => offsetBelow(element, measuredLines()[line - 1] ?? 0),
         });

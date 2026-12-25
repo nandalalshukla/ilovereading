@@ -29,6 +29,7 @@ const excludedText = {
   'running-header': 'Repeated page headers',
   'running-footer': 'Repeated page footers',
   'page-number': 'Printed page numbers',
+  'not-visible': 'Text that is in the file but cannot be seen on the page',
 } as const;
 
 /** One-based page numbers with runs joined, such as "pages 1–3 and 7". */
@@ -85,7 +86,7 @@ export function coverageNotes(document: ReflowDocument): CoverageNote[] {
     notes.push({ kind: 'warning', text: `Some text could not be placed: PDF ${formatPages(unplaced)}.` });
   }
 
-  for (const reason of ['running-header', 'running-footer', 'page-number'] as const) {
+  for (const reason of ['running-header', 'running-footer', 'page-number', 'not-visible'] as const) {
     const entries = excluded.get(reason);
     if (!entries) continue;
     const text = `${excludedText[reason]} on PDF ${formatPages([...entries.values()].flat())}.`;

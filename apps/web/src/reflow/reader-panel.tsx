@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { displayName } from '../file-name';
 import { BookError, openBook } from './open-book';
-import type { BookSource, OpenBook, OpeningProgress } from './open-book';
+import type { BookSource, OpenBook, OpeningProgress, PagesOnly } from './open-book';
 import { Reader } from './reader';
 import { defaultSettings } from './settings';
 import type { ReaderSettings } from './settings';
+import { SourceView } from './source-view';
 import './reader.css';
 
 const samples = [
@@ -68,7 +69,7 @@ function OpeningBook({ source, settings, onSettings, onCancel }: {
   onSettings: (settings: ReaderSettings) => void;
   onCancel: () => void;
 }) {
-  const [book, setBook] = useState<OpenBook>();
+  const [book, setBook] = useState<OpenBook | PagesOnly>();
   const [progress, setProgress] = useState<OpeningProgress>();
   const [error, setError] = useState('');
   const container = useRef<HTMLDivElement>(null);
@@ -86,7 +87,7 @@ function OpeningBook({ source, settings, onSettings, onCancel }: {
   }, [source]);
 
   useEffect(() => {
-    if (!book || !container.current) return;
+    if (!book?.document || !container.current) return;
     container.current.scrollIntoView({ block: 'start' });
     // The arrow keys should turn pages at once, unless the reader has moved on to something else.
     const active = document.activeElement;
@@ -111,9 +112,36 @@ function OpeningBook({ source, settings, onSettings, onCancel }: {
       </div>
     );
   }
+  if (!book.document) return <OriginalOnly pdf={book.pdf} />;
   return (
     <div ref={container} className="reflow-container">
       <Reader book={book} title={displayName(source.name.replace(/\.pdf$/i, ''))} settings={settings} onSettings={onSettings} />
+    </div>
+  );
+}
+
+/** The PDF opened, so its pages can be read as they are. */
+function OriginalOnly({ pdf }: { pdf: PagesOnly['pdf'] }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+
+  // The Cancel button may have held the focus until this replaced it.
+  useEffect(() => { if (document.activeElement === document.body) button.current?.focus(); }, []);
+
+  return (
+    <div className="reflow-pages-only">
+      <p role="alert">The PDF opened, but its text could not be prepared for reading as a book. You can still read the original pages.</p>
+      <button ref={button} type="button" onClick={() => setIsOpen(true)}>View original pages</button>
+      {isOpen && (
+        <SourceView
+          pdf={pdf} initialPage={0} startsLarge={false} highlights={[]}
+          onClose={() => {
+            setIsOpen(false);
+            // Safari does not focus a clicked button, so the dialog has nothing to give focus back to.
+            window.setTimeout(() => { if (document.activeElement === document.body) button.current?.focus(); }, 0);
+          }}
+        />
+      )}
     </div>
   );
 }

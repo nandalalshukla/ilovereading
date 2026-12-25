@@ -1,7 +1,7 @@
 # Reconstruction agent
 
 **Role:** `reconstruction`
-**Status:** Extraction, reconstruction, the coverage ledger, 19 fixtures and their ground truth work in Node. The findings of the first two rounds of the [M1 review](m1-review.md) (Q1–Q9, Q14, Q17–Q19, Q21 and R1–R7, R9–R12, R16, R17) are fixed or reported on their page, with the limits listed below. The findings of the third round on real documents (S1–S15) are fixed, except that a poor hidden text layer is reported and not read again. `engineVersion` is 4. Whether Chromium and Node give the same revision was tested for version 1 only.
+**Status:** Extraction, reconstruction, the coverage ledger, 19 fixtures and their ground truth work in Node. The findings of the first two rounds of the [M1 review](m1-review.md) (Q1–Q9, Q14, Q17–Q19, Q21 and R1–R7, R9–R12, R16, R17) are fixed or reported on their page, with the limits listed below. The findings of the third round on real documents (S1–S15) are fixed, except that a poor hidden text layer is reported and not read again. Of the fourth round, T1–T3 and T5–T8 are fixed and T4 is partly fixed, all judged by the builder. T9 belongs to [reflow](reflow.md), and T10–T12 are open. `engineVersion` is 5. Whether Chromium and Node give the same revision was tested for version 1 only.
 **Scope:** M1 reconstruction, partial T03. Decision in [ADR 0005](../adr/0005-hybrid-reconstruction.md).
 
 ## Interfaces
@@ -10,7 +10,7 @@ All code is in `apps/web/src/document/`.
 
 - `loadReflowDocument(pdf, signal, onPage?, refine?)` reads every page and returns a `ReflowDocument`. A page that fails becomes a page region with warnings. Cancelling rejects with the signal's reason.
 - `extractSourcePage(page, signal)` returns one `SourcePage`. It stops at 20,000 runs or 400,000 characters per page and adds `text-truncated`.
-- `reconstruct(pages)` is pure. OCR is added per page through `refine`.
+- `reconstruct(pages)` is pure. OCR is added per page through `refine`. A page that cannot be put together, or whose ledger does not add up, is shown as a picture with `prose-in-picture`. It never costs the reader the other pages.
 
 `reconstruct` drops `ocr-required` from a page once that page has OCR runs. It adds `low-confidence-ocr` below a mean confidence of 80 for the page or 72 for one block of text. A block below 50 is shown as a picture. Block IDs such as `p3-b2` are stable only within one `revisionId`, which changes with any input change or when `engineVersion` is raised.
 
@@ -21,6 +21,8 @@ These optional fields were added to the contract in `model.ts`.
 | `TextRun.struck` | A line is drawn through exactly this text. |
 | `TextRun.angle` | The direction of the text on the page, when it is not upright. |
 | `TextRun.monospaced` | All letters of its font take the same room. |
+| `TextRun.unsure` | The file names a character that its font or its shape contradicts. The line is shown as a picture. |
+| `SourcePage.unseen` | Text of the file that the page does not show. It never reaches a sentence. |
 | `GraphicRegion.hiddenText` | The digital text on this image cannot be seen, as in a scan with a text layer. |
 | `GraphicRegion.mark` | A small drawing beside text. Equal numbers on a page look identical. |
 | `GraphicRegion.missing` | The file names a picture here that could not be decoded. |
@@ -30,7 +32,7 @@ These optional fields were added to the contract in `model.ts`.
 | `TextBlock.inlineRegions` | Small pictures drawn inside the text, each before the UTF-16 offset `at`. The text of a fraction is in `extractedText`. |
 | `RegionBlock.loss` | Marks where the text lacks something: a `picture` that cannot be shown, an `annotation`, or `content` after damage. |
 
-Runs inside an inline picture count as `inRegions` in the ledger. The warning `prose-in-picture` means that a picture holds much running text, which cannot be reflowed. The warning `damage-unchecked` means that nobody knows whether the page is complete.
+Runs inside an inline picture count as `inRegions` in the ledger. Unseen text is listed in `excluded` with the reason `not-visible` and counts in `totalRuns`. The warning `prose-in-picture` means that a picture holds much running text, which cannot be reflowed. The warning `damage-unchecked` means that nobody knows whether the page is complete.
 
 Where to look for each step
 
@@ -38,17 +40,33 @@ Where to look for each step
 | --- | --- |
 | `read-operators.ts` | Replays the drawing operators and places shapes, images and glyphs |
 | `line-marks.ts` | Strikes, bullets, tick boxes and icons in lines of text |
+| `match-glyphs.ts` | Which glyph drew each character of the text |
+| `glyph-names.ts` | Wrong character names in symbol fonts |
+| `drawn-text.ts` | Text the page does not show, accents and bars over letters |
 | `annotations.ts`, `entries.ts` | Form entries and comments, and their place in reading order |
 | `page-damage.ts`, `flate-check.ts` | Content that is cut off or cannot be decoded |
 | `regions.ts` | Pictures, tables, fractions, scans and what is left out |
 | `figures.ts` | Captions, legends and labels, and which drawings belong to one figure |
 | `inline.ts` | Small pictures that stay in their line |
 | `layout.ts`, `reading-order.ts` | Lines, areas and gutters |
+| `definitions.ts` | Terms that stand in the margin of their meaning |
+| `scanned-text.ts` | Passages of a scan that are better seen than read |
 | `facing.ts` | Whether two sides are read down, across, or shown as a picture |
 | `paragraphs.ts` | Where a paragraph ends |
 | `running.ts` | Headers, footers, page numbers, line numbers and stamps in the margin |
 
-`real-conditions.test.ts` has one or more small pages for each finding of the third review, with text written for the tests. `test-pages.ts` has the helpers.
+`real-conditions.test.ts` has one or more small pages for each finding of the third review, with text written for the tests. `whole-passages.test.ts`, `glyph-names.test.ts` and `drawn-text.test.ts` do the same for the fourth. `test-pages.ts` has the helpers.
+
+### Rules added for the fourth review
+
+- **Character names.** The two symbol fonts of the American Mathematical Society (MSAM, MSBM) are read by code. In other fonts a sign such as "/" or "=" is compared with the outline the browser draws. A sign that contradicts its shape is replaced only when font, code and shape agree on another one. Otherwise its line becomes a picture. Node cannot measure outlines, so a part of this works in the browser only.
+- **Unseen text.** Text outside the active clip is unseen, and so is invisible text, unless an image lies under it. The hidden words of a scan therefore stay.
+- **Accents and bars.** An accent or a thin rule over one letter becomes a combining mark on it. A mark over no letter or over several sets `uncertain`, and the page is reported. An underline is not a bar.
+- **Lists of terms.** A term joins its meaning only when at least three pairs stand level, or leader dots lead across. Where columns are already read in a certain order the rule is stricter. Areas in separate drawn frames are always read one after the other.
+- **Algorithms.** A title such as "Algorithm 1" between three rules of the same width makes one picture. Two of them side by side make two.
+- **Formulas.** Rows of tall brackets and roots join the formula they belong to. A formula between two parts of a sentence stays at its place, and nothing is joined across it.
+- **Code.** Typewriter text is prose only when the document as a whole is set in it. Otherwise it is a region, and `extractedText` keeps the line breaks.
+- **Scans.** When a picture cuts into lines of a scanned page, or at least two words and 6% of a passage hold signs that no word has, the whole passage is shown as a picture. Next to such a passage one damaged word is enough. The small type of a caption does not count as a cut line. The page gets `prose-in-picture` when a picture holds sentences in body size.
 
 Five PDF.js behaviours are easy to miss.
 
@@ -87,7 +105,7 @@ The reviewer's own documents were compared before and after. Every clean one (no
 
 `random-layouts.ts` builds pages of 35 kinds from a seed, with varied gutters, sizes and line counts, and knows their right order. Every page must come out in that order, as a picture, or with a warning. The unit suite runs 12 seeds of each kind and also requires at least 98% of the prose kinds to be correct as text. For a larger run use `LAYOUTS=600 pnpm exec vitest run random-layouts`.
 
-This table has 400 seeds of each kind. "Picture" means a picture without a warning. "Before" is version 3. The last ten kinds were added for the third review.
+This table has 400 seeds of each kind. "Picture" means a picture without a warning. "Before" is version 3. The last ten kinds were added for the third review. Version 5 changed three kinds against version 4: glossary (398, 2, 0, 0), invoice (2, 189, 208, 1) and three cells (0, 5, 395, 0).
 
 | Kind | Text | Picture | Warned | Wrong | Before: text, picture, warned, wrong |
 | --- | --- | --- | --- | --- | --- |
@@ -104,15 +122,15 @@ This table has 400 seeds of each kind. "Picture" means a picture without a warni
 | Answer choices | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
 | Short items down | 399 | 0 | 0 | 1 | 399, 0, 0, 1 |
 | Index | 387 | 5 | 8 | 0 | 398, 0, 0, 2 |
-| Glossary | 398 | 2 | 0 | 0 | 398, 0, 2, 0 |
+| Glossary | 400 | 0 | 0 | 0 | 398, 0, 2, 0 |
 | CV | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
 | Weekly plan | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
 | Clauses in two languages | 397 | 0 | 3 | 0 | 397, 0, 3, 0 |
 | Verses in two languages | 400 | 0 | 0 | 0 | 396, 0, 4, 0 |
 | Phrase book | 76 | 311 | 11 | 2 | 76, 225, 94, 5 |
 | Form | 399 | 1 | 0 | 0 | 399, 0, 1, 0 |
-| Invoice | 2 | 189 | 208 | 1 | 6, 376, 17, 1 |
-| Three cells | 0 | 5 | 395 | 0 | 0, 389, 11, 0 |
+| Invoice | 2 | 192 | 205 | 1 | 6, 376, 17, 1 |
+| Three cells | 307 | 3 | 90 | 0 | 0, 389, 11, 0 |
 | Pros and cons | 360 | 18 | 22 | 0 | 373, 0, 27, 0 |
 | Recipe | 347 | 3 | 50 | 0 | 395, 0, 5, 0 |
 | Dialogue | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
@@ -126,9 +144,9 @@ This table has 400 seeds of each kind. "Picture" means a picture without a warni
 | Columns between page rules | 400 | 0 | 0 | 0 | 76, 324, 0, 0 |
 | Drop capitals | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
 | Bibliography | 400 | 0 | 0 | 0 | 400, 0, 0, 0 |
-| **All 14,000** | **11,481** | **1,721** | **791** | **7** | **10,103, 1,762, 930, 1,205** |
+| **All 14,000** | **11,790** | **1,720** | **483** | **7** | **10,103, 1,762, 930, 1,205** |
 
-Invoices, three cells and recipes now warn more often, because a table that holds much prose is reported as `prose-in-picture`.
+Invoices, three cells and recipes warn more often than in version 3, because a table that holds much prose is reported as `prose-in-picture`.
 
 The generator and the rules have the same author, so real documents do worse. The next section shows how much.
 
@@ -186,7 +204,7 @@ What is still wrong on them:
 - An index page of the science book is in the wrong order, with a warning.
 - Words that Tesseract misreads with high confidence stand in the text without a warning, and so do captions it mangled.
 - Slides and forms cannot be reflowed, searched by paragraph or enlarged as text.
-- Accents that a file draws as a letter of their own stay beside their letter. The dots that lead to a page number stay in contents lists.
+- The dots that lead to a page number stay in contents lists.
 
 Fifteen further files from official sources were used as a check, in three sets. Each set was looked at only after the rules were written. General faults it showed were then fixed, so only the first look counts.
 
@@ -198,11 +216,37 @@ Fifteen further files from official sources were used as a check, in three sets.
 
 After the fixes the magazine is still Poor. Ten of its 16 pages are pictures, and at least one page has articles out of order without a warning.
 
+### Fourth review
+
+The fourth review added 17 files. Version 4 is compared with version 5 on both sets, 33 files and 1,804 pages. The table counts pages with a warning and leaves out files where the number stayed the same.
+
+| Document | Version 4 | Version 5 |
+| --- | --- | --- |
+| Mathematics paper | 16 | 3 |
+| Fossil article, author's version | the file was refused | 3 of 35 |
+| Physics textbook | 5 | 3 |
+| Children's book in colour, scan | 9 | 14 |
+| Book on atoms, scan | 6 | 7 |
+| Manual on concrete, scan | 7 | 10 |
+| Old report, scan | 1 | 2 |
+| Software manual | 3 | 2 |
+| **All 33 files** | **73 of 1,769** | **70 of 1,804** |
+
+Twenty of the warned pages were drawn at random and compared with the original by the builder. On 14, text was wrong, or a passage could be seen only as a picture. Four were blank sheets of a scan, where the warning is needless. Two others, a page of mathematics and a library stamp, were right as well.
+
+What is still wrong:
+
+- Two figures side by side can have their titles joined into one paragraph.
+- A header of several lines above a table can stand as loose text in a wrong order. The pages seen had a warning.
+- In the children's book, passages around a drawing are pictures. They cannot be reflowed.
+
 ## Failed and unproven cases
 
 - `novel.pdf` keeps “harbour-master” where the author wrote one word. That is its whole error.
 - Headings printed exactly like body text stay paragraphs, as in `academic.pdf`. OCR text has no bold, so small bold headings are missed there too.
-- A code sample is one picture. In a document set mostly in a typewriter face, code is treated as prose.
+- A code sample is one picture. In a document set mostly in a typewriter face, code is treated as prose and loses its lines.
+- Few words that recognition got wrong inside a good passage stay as text. The page has a warning only when their confidence is low or a picture holds other sentences of the page.
+- A wrong name for a character is found only for symbol fonts and a few signs. A letter that is swapped for another letter is not noticed.
 - Headers and page numbers are found only when they repeat. A single-page document keeps its page number as text.
 - A gutter as narrow as a space is found in scans only when it repeats in six lines. Shorter columns that close can be read across.
 - A wrong order without a warning is still possible, at about 1 in 2,000 random pages and more often on old magazines, where pictures reach across parts of two columns.

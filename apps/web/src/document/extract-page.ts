@@ -2,11 +2,16 @@ import { AnnotationMode, OPS } from 'pdfjs-dist';
 import type { PDFPageProxy } from 'pdfjs-dist';
 import { abortable } from './abortable.ts';
 import { readAnnotations } from './annotations.ts';
+import { joinAccents, partUnseen } from './drawn-text.ts';
+import type { DrawnRun } from './drawn-text.ts';
 import { extractGraphics } from './extract-graphics.ts';
+import { GlyphNames, measureInBrowser } from './glyph-names.ts';
 import { LineMarks } from './line-marks.ts';
+import { GlyphMatcher } from './match-glyphs.ts';
+import type { Drawn } from './match-glyphs.ts';
 import type { GraphicRegion, NormBox, PageWarning, SourcePage, TextRun } from './model.ts';
 import { readOperators } from './read-operators.ts';
-import type { Painted, Shape } from './read-operators.ts';
+import type { Glyph, Painted, Shape } from './read-operators.ts';
 
 export const maxTextRuns = 20_000;
 export const maxTextUnits = 400_000;
@@ -133,11 +138,39 @@ function needsOcr(runs: readonly TextRun[], graphics: readonly GraphicRegion[], 
   return covered(bare, width, height) > 0.1;
 }
 
-async function readRuns(page: PDFPageProxy, crop: Box, fixedWidthFonts: ReadonlySet<string>, signal: AbortSignal) {
+type Part = { text: string; drawn: Drawn[] | null; isUnsure: boolean };
+
+/** Gives characters with a wrong name their right one, and sets those apart that nothing can name. */
+function correctNames(text: string, drawn: readonly Drawn[], names: GlyphNames): Part[] {
+  const parts: (Part & { drawn: Drawn[] })[] = [];
+  for (const [index, letter] of Array.from({ length: text.length }, (_, unit) => text[unit]!).entries()) {
+    const glyph = drawn[index];
+    const name = glyph && glyph.text.length === 1 ? names.read(glyph) : undefined;
+    const isUnsure = name === null;
+    const own = name && name !== glyph!.text ? name : letter;
+    let part = parts.at(-1);
+    if (!part || (glyph && part.isUnsure !== isUnsure)) {
+      part = { text: '', drawn: [], isUnsure };
+      parts.push(part);
+    }
+    part.text += own;
+    for (let unit = 0; unit < own.length; unit += 1) part.drawn.push(glyph);
+  }
+  return parts;
+}
+
+async function readRuns(page: PDFPageProxy, crop: Box, painted: Painted | undefined, signal: AbortSignal) {
   const [cropX0, cropY0, cropX1, cropY1] = crop;
   const height = cropY1 - cropY0;
-  const runs: TextRun[] = [];
+  const runs: DrawnRun[] = [];
   const fonts = new Map<string, FontTraits>();
+  const fontOf = (id: string) => {
+    const known = fonts.get(id) ?? readFont(page, id);
+    fonts.set(id, known);
+    return known;
+  };
+  const glyphs = new GlyphMatcher(painted?.glyphs ?? []);
+  const names = new GlyphNames((id) => fontOf(id).name, measureInBrowser());
   // A chunk describes only the fonts that no earlier chunk has used.
   const styles = new Map<string, FontMetrics>();
   let units = 0;
@@ -154,7 +187,7 @@ async function readRuns(page: PDFPageProxy, crop: Box, fixedWidthFonts: Readonly
       for (const [name, style] of Object.entries(value.styles as Record<string, FontMetrics>)) styles.set(name, style);
       for (const item of value.items) {
         if (!('str' in item) || item.str === '') continue;
-        const previous = runs.at(-1);
+        const previous = runs.at(-1)?.run;
         if (item.str.trim() === '') {
           if (previous && !item.hasEOL && !previous.text.endsWith(' ')) previous.text += ' ';
           continue;
@@ -181,11 +214,8 @@ async function readRuns(page: PDFPageProxy, crop: Box, fixedWidthFonts: Readonly
           return [e + Math.min(...xs), f + Math.min(...ys), e + Math.max(...xs), f + Math.max(...ys)];
         };
 
-        let font = fonts.get(item.fontName);
-        if (!font) {
-          font = readFont(page, item.fontName);
-          fonts.set(item.fontName, font);
-        }
+        const font = fontOf(item.fontName);
+        const drawn = glyphs.find(item.str, e, f);
         // Whole lines are ambiguous about direction once sideways or upside down.
         // Words in sequence let reconstruction recover it from geometry alone.
         const upright = !vertical && uy === 0 && ux > 0;
@@ -194,9 +224,21 @@ async function readRuns(page: PDFPageProxy, crop: Box, fixedWidthFonts: Readonly
         const pieces = upright || vertical ? [item.str] : splitWords(item.str);
         let offset = item.str.length - item.str.trimStart().length;
         if (upright || vertical) offset = 0;
-        for (const text of pieces) {
-          const box = boxAt(offset / item.str.length, (offset + text.trimEnd().length) / item.str.length);
+        const parts = pieces.flatMap((text): (Part & { box: Box })[] => {
+          const start = offset;
           offset += text.length;
+          const own = drawn?.slice(start, offset) ?? null;
+          const corrected = own ? correctNames(text, own, names) : [{ text, drawn: null, isUnsure: false }];
+          if (corrected.length === 1) {
+            return [{ ...corrected[0]!, box: boxAt(start / item.str.length, (start + text.trimEnd().length) / item.str.length) }];
+          }
+          const along = ([x, y]: Glyph['from']) => vertical ? (f - y) / item.height : ((x - e) * ux + (y - f) * uy) / item.width;
+          return corrected.flatMap((part) => {
+            const shown = part.drawn!.filter((glyph) => glyph !== undefined);
+            return shown.length > 0 ? [{ ...part, box: boxAt(along(shown[0]!.from), along(shown.at(-1)!.to)) }] : [];
+          });
+        });
+        for (const { text, box, drawn: own, isUnsure } of parts) {
           // Printer marks outside the crop box are not part of the visible page.
           if (box[2] <= cropX0 || box[0] >= cropX1 || box[3] <= cropY0 || box[1] >= cropY1) continue;
           if (runs.length >= maxTextRuns || units + text.length > maxTextUnits) {
@@ -204,7 +246,7 @@ async function readRuns(page: PDFPageProxy, crop: Box, fixedWidthFonts: Readonly
             break;
           }
           units += text.length;
-          runs.push({
+          runs.push({ drawn: own, run: {
             text: isDingbats(font) ? nameDingbats(text) : text,
             bbox: canonicalBox(box, crop),
             origin: 'digital',
@@ -212,9 +254,10 @@ async function readRuns(page: PDFPageProxy, crop: Box, fixedWidthFonts: Readonly
             ...(font.name === undefined ? {} : { fontName: font.name }),
             ...(font.bold ? { bold: true } : {}),
             ...(font.italic ? { italic: true } : {}),
-            ...(fixedWidthFonts.has(item.fontName) ? { monospaced: true as const } : {}),
+            ...(painted?.fixedWidthFonts.has(item.fontName) ? { monospaced: true as const } : {}),
             ...(angle === 0 ? {} : { angle }),
-          });
+            ...(isUnsure ? { unsure: true as const } : {}),
+          } });
         }
         if (truncated) break;
       }
@@ -225,6 +268,7 @@ async function readRuns(page: PDFPageProxy, crop: Box, fixedWidthFonts: Readonly
     if (truncated) cancel();
     reader.releaseLock();
   }
+  for (const glyph of painted?.glyphs ?? []) glyph.text = names.read(glyph) ?? glyph.text;
   return { runs, truncated };
 }
 
@@ -273,9 +317,18 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
   }
 
   let runs: TextRun[] = [];
+  let unseen: TextRun[] = [];
   try {
-    const text = await readRuns(page, crop, painted?.fixedWidthFonts ?? new Set(), signal);
-    runs = text.runs;
+    const text = await readRuns(page, crop, painted, signal);
+    const parted = partUnseen(text.runs, painted?.images.map(({ box }) => box) ?? []);
+    const accented = joinAccents(parted.seen, painted?.glyphs ?? []);
+    if (accented.uncertain) warnings.push('meaning-marks-lost');
+    runs = accented.runs.map(({ run }) => run);
+    unseen = parted.unseen.map(({ run }) => run);
+    if (painted && unseen.length > 0) {
+      const hidden = new Set(parted.unseen.flatMap(({ drawn }) => drawn ?? []));
+      painted.glyphs = painted.glyphs.filter((glyph) => !hidden.has(glyph));
+    }
     if (text.truncated) warnings.push('text-truncated');
   } catch {
     signal.throwIfAborted();
@@ -296,7 +349,7 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
     const found = extractGraphics({ images: unused(images), vectors: unused(vectors), glyphs }, crop, (box) => canonicalBox(box, crop));
     graphics = [...found.regions, ...marks];
     if (!painted.complete || !found.complete) warnings.push('graphics-unreadable');
-    if (line.uncertain) warnings.push('meaning-marks-lost');
+    if (line.uncertain && !warnings.includes('meaning-marks-lost')) warnings.push('meaning-marks-lost');
   }
   if (looksGarbled(runs.map((run) => run.text).join(' '))) warnings.push('possible-garbled-text');
   if (needsOcr(runs, graphics, width, height)) warnings.push('ocr-required');
@@ -308,6 +361,6 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
   return {
     pageIndex: page.pageNumber - 1, width: width * unit, height: height * unit,
     ...(rotation === 90 || rotation === 180 || rotation === 270 ? { rotation } : {}),
-    runs, graphics, ...(entries.length > 0 ? { entries } : {}), warnings,
+    runs, ...(unseen.length > 0 ? { unseen } : {}), graphics, ...(entries.length > 0 ? { entries } : {}), warnings,
   };
 }

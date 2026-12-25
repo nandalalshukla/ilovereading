@@ -5,7 +5,7 @@ import { FactsContext, SourceContext } from './book-context';
 import type { BookFacts, PageNotice } from './book-facts';
 import { leadingPictures, markerWidth, TextFragment } from './inline-text';
 import type { BlockHighlight } from './inline-text';
-import { markerLength, marksLoss, pictureAbove } from './paginate';
+import { keepsWithNext, markerLength, marksLoss, pictureAbove } from './paginate';
 import type { Fragment } from './paginate';
 import { cropSize, isLowPicture, regionActionSize } from './source-geometry';
 import type { CropSize } from './source-geometry';
@@ -32,6 +32,14 @@ const noticeRoom = 120;
 function hasActionBeside(block: RegionBlock, pages: PageSizes) {
   const span = block.sources[0];
   return block.kind === 'equation' || (span !== undefined && isLowPicture(span.bbox, pages.get(span.pageIndex)));
+}
+
+/** Estimated, because the notice is measured together with the picture. Where it falls short the notice takes its short form. */
+function startNoticeRoom(blocks: readonly Block[], index: number, area: ContentArea, startNotices: BookFacts['startNotices']) {
+  let first = index;
+  while (!startNotices.has(first) && first > 0 && keepsWithNext(blocks, first - 1)) first -= 1;
+  const lettersPerLine = Math.max(1, (area.width - 16) / 7);
+  return (startNotices.get(first) ?? []).reduce((sum, { text }) => sum + Math.ceil(text.length / lettersPerLine) * 20 + regionActionSize + 32, 0);
 }
 
 function captionRoom(blocks: readonly Block[], index: number, area: ContentArea) {
@@ -116,7 +124,7 @@ function RegionPicture({ block, size }: { block: RegionBlock; size: CropSize }) 
   );
 }
 
-function textClass(blocks: readonly Block[], index: number, block: TextBlock, fragment: Fragment, { notices, apart }: BookFacts) {
+function textClass(blocks: readonly Block[], index: number, block: TextBlock, fragment: Fragment, { startNotices, notices, apart }: BookFacts) {
   const previous = blocks[index - 1];
   const names = [`reflow-${block.type}`];
   if (block.type === 'heading') names.push(`reflow-level-${block.level}`);
@@ -133,6 +141,7 @@ function textClass(blocks: readonly Block[], index: number, block: TextBlock, fr
   if (block.type === 'listItem' && previous?.type === 'listItem' && !apart.has(index)) names.push('reflow-next-item');
   // The source drew the bullet as a shape.
   if (block.type === 'listItem' && markerLength(block.text) === 0 && !hasPicture) names.push('reflow-unmarked');
+  if (startNotices.has(index)) names.push('reflow-noted');
   if (!fragment.isStart) names.push('reflow-continued');
   return names.join(' ');
 }
@@ -146,6 +155,31 @@ function longestWord(text: string) {
   return longest;
 }
 
+/** Screen readers name the kind of element differently or not at all, so the notice says itself that it is not the book. */
+const noticeName = 'Notice from the reader, not part of the book';
+
+/** Stands before the text of a page that may be wrong. */
+function StartNotice({ notices, fragment: { blockIndex, notice, above, below } }: { notices: readonly PageNotice[]; fragment: Fragment }) {
+  const source = useContext(SourceContext);
+  const [first] = notices;
+  if (!first) return null;
+  if (notice === 'compact') {
+    return (
+      <div className="reflow-notice reflow-start-notice" data-notice={blockIndex} role="note" aria-label={noticeName} style={{ paddingBlock: `${above}px ${below}px` }}>
+        <p className="reflow-hidden">{notices.map(({ text }) => text).join(' ')}</p>
+        <button type="button" className="reflow-link" style={{ blockSize: regionActionSize }} onClick={() => source?.viewOriginal(first.pageIndex, false)}>
+          Text may be wrong. View original page {first.pageIndex + 1}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div data-notice={blockIndex} className="reflow-start-notice" style={{ paddingBlockStart: above }}>
+      <Notice notices={notices} linked={null} spaceBelow={below} />
+    </div>
+  );
+}
+
 /** Says at the place itself that something is missing there. Not part of the text, so it cannot be selected or copied. */
 function Notice({ notices, linked, spaceBelow }: {
   notices: readonly PageNotice[];
@@ -155,7 +189,7 @@ function Notice({ notices, linked, spaceBelow }: {
 }) {
   const source = useContext(SourceContext);
   return (
-    <div className="reflow-notice" role="note" style={{ paddingBlockEnd: `calc(.5em + ${spaceBelow}px)` }}>
+    <div className="reflow-notice" role="note" aria-label={noticeName} style={{ paddingBlockEnd: `calc(.5em + ${spaceBelow}px)` }}>
       {notices.map(({ pageIndex, text }) => (
         <div key={pageIndex}>
           <p>{text}</p>
@@ -196,11 +230,13 @@ function BlockFragment({ blocks, fragment, area, highlights, onHighlight }: {
     const size = cropSize(
       span?.bbox ?? [0, 0, 1, 1], span && pages.get(span.pageIndex),
       area.width - (isBeside ? regionActionSize : 0),
-      Math.max(1, area.height - (isBeside ? 0 : regionActionSize) - captionRoom(blocks, index, area) - (notices ? noticeRoom : 0)),
+      Math.max(1, area.height - (isBeside ? 0 : regionActionSize) - captionRoom(blocks, index, area)
+        - (notices ? noticeRoom : 0) - startNoticeRoom(blocks, index, area, facts.startNotices)),
     );
     const names = ['reflow-region'];
     if (blocks[index - 1]?.type === 'caption' && !pictureAbove(blocks, index - 1)) names.push('reflow-under-caption');
     if (blocks[index - 1]?.type === 'heading') names.push('reflow-headed');
+    if (facts.startNotices.has(index)) names.push('reflow-noted');
     return (
       <>
         <div
@@ -260,6 +296,7 @@ export const PageContent = memo(function PageContent({ blocks, fragments, area, 
   highlights?: ReadonlyMap<string, readonly BlockHighlight[]>;
   onHighlight?: (id: string, element: HTMLElement) => void;
 }) {
+  const { startNotices } = useContext(FactsContext);
   const content: ReactNode[] = [];
   let list: ReactNode[] = [];
   const closeList = (key: number) => {
@@ -269,6 +306,11 @@ export const PageContent = memo(function PageContent({ blocks, fragments, area, 
   for (const fragment of fragments) {
     const block = blocks[fragment.blockIndex];
     if (!block) continue;
+    if (fragment.notice) {
+      closeList(fragment.blockIndex);
+      content.push(<StartNotice key={`notice-${fragment.blockIndex}`} notices={startNotices.get(fragment.blockIndex) ?? []} fragment={fragment} />);
+      continue;
+    }
     const element = (
       <BlockFragment
         key={`${fragment.blockIndex}:${fragment.start}`} blocks={blocks} fragment={fragment} area={area}

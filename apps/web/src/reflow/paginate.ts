@@ -11,6 +11,8 @@ export type Fragment = {
   /** Added space that puts the text after a heading or picture back on whole lines. */
   above: number;
   below: number;
+  /** Not the block, but the notice before it. A page with little room gets the short form. */
+  notice?: 'full' | 'compact';
 };
 
 export type BookPage = { fragments: Fragment[]; height: number };
@@ -30,7 +32,35 @@ export type MeasuredBlock = {
   lines: (() => number[]) | null;
   /** First text offset on a line. */
   offsetAtLine: (line: number) => number;
+  /** This is the notice before the block. */
+  notice?: { compactHeight: number };
+  /** The next block only says what is missing after this text, and never starts a page without it. */
+  holdsNext?: boolean;
 };
+
+type WaitingBlock = MeasuredBlock & { held?: readonly number[] };
+
+/** Puts a block below the last line of the text before it. */
+function hold(text: WaitingBlock, next: MeasuredBlock): WaitingBlock {
+  const height = text.height + next.gap + next.height;
+  const { lines } = text;
+  return {
+    ...text, height,
+    held: [...text.held ?? [], next.blockIndex],
+    lines: lines && (() => [...lines().slice(0, -1), height]),
+    holdsNext: next.holdsNext ?? false,
+    keepWithNext: next.keepWithNext,
+  };
+}
+
+type StartNotices = { startNotices: ReadonlyMap<number, unknown> };
+
+/** A block that is not cut, after the notice that belongs before it. */
+export function wholeBlock(blocks: readonly Block[], blockIndex: number, { startNotices }: StartNotices): Fragment[] {
+  const block = blocks[blockIndex];
+  const whole = { blockIndex, start: 0, end: block && isTextBlock(block) ? block.text.length : 0, isStart: true, isEnd: true, above: 0, below: 0 };
+  return startNotices.has(blockIndex) ? [{ ...whole, end: 0, notice: 'full' }, whole] : [whole];
+}
 
 const minimumLines = 2;
 // Browsers lay out in 1/64 px steps, so exact comparisons can push a line that fits.
@@ -42,9 +72,11 @@ const shareAbove = 0.6;
 export function createPaginator(pageHeight: number, line: number) {
   const pages: BookPage[] = [];
   let page: BookPage = { fragments: [], height: 0 };
-  let waiting: MeasuredBlock[] = [];
+  let waiting: WaitingBlock[] = [];
 
   const isEmpty = () => page.fragments.length === 0;
+  /** Going on to the next page now would leave this one without text. */
+  const hasNoText = () => page.fragments.every(({ notice }) => notice !== undefined);
   const gapOf = (block: MeasuredBlock) => (isEmpty() ? 0 : block.gap);
   const wholeLines = (height: number) => Math.max(0, Math.ceil((height - tolerance) / line)) * line;
 
@@ -54,12 +86,19 @@ export function createPaginator(pageHeight: number, line: number) {
     page = { fragments: [], height: 0 };
   }
 
-  function push(block: MeasuredBlock, start: number, end: number, height: number, above: number, settles: boolean) {
+  function push(block: WaitingBlock, start: number, end: number, height: number, above: number, settles: boolean) {
     const isEnd = end === block.length;
     const bottom = page.height + gapOf(block) + above + height;
     const below = isEnd && settles ? Math.max(0, wholeLines(bottom) - bottom) : 0;
     page.height = bottom + below;
-    page.fragments.push({ blockIndex: block.blockIndex, start, end, isStart: start === 0, isEnd, above, below });
+    page.fragments.push({
+      blockIndex: block.blockIndex, start, end, isStart: start === 0, isEnd, above, below,
+      ...(block.notice ? { notice: block.height === block.notice.compactHeight ? 'compact' : 'full' } : {}),
+    });
+    if (!isEnd) return;
+    for (const blockIndex of block.held ?? []) {
+      page.fragments.push({ blockIndex, start: 0, end: 0, isStart: true, isEnd: true, above: 0, below: 0 });
+    }
   }
 
   function minimumHeight(block: MeasuredBlock) {
@@ -68,7 +107,7 @@ export function createPaginator(pageHeight: number, line: number) {
   }
 
   /** `settles` ends the block on a whole line, whatever its own height is. */
-  function place(block: MeasuredBlock, spaceAbove: number, settles: boolean) {
+  function place(block: WaitingBlock, spaceAbove: number, settles: boolean) {
     const above = isEmpty() ? 0 : spaceAbove;
     if (page.height + gapOf(block) + above + block.height <= pageHeight + tolerance) {
       push(block, 0, block.length, block.height, above, settles);
@@ -76,7 +115,7 @@ export function createPaginator(pageHeight: number, line: number) {
     }
     const lines = block.lines?.() ?? [];
     if (lines.length < 2) {
-      finishPage();
+      if (!hasNoText()) finishPage();
       push(block, 0, block.length, block.height, 0, settles);
       return;
     }
@@ -90,7 +129,7 @@ export function createPaginator(pageHeight: number, line: number) {
       while (next < lines.length && lines[next]! - top <= available) next += 1;
       const isFinal = next === lines.length;
       if (!isFinal && lines.length - next < minimumLines) next = lines.length - minimumLines;
-      if (!isFinal && next - first < minimumLines && !isEmpty()) {
+      if (!isFinal && next - first < minimumLines && !hasNoText()) {
         finishPage();
         continue;
       }
@@ -114,13 +153,16 @@ export function createPaginator(pageHeight: number, line: number) {
       sum + (index === 0 ? 0 : block.gap) + (index === group.length - 1 ? last : block.height)
     ), 0);
 
-    let needed = 0;
-    groups.forEach((group, index) => {
-      const last = group.at(-1)!;
-      needed += index === 0 ? gapOf(group[0]!) : group[0]!.gap;
-      needed += wholeLines(heightOf(group, index === groups.length - 1 ? minimumHeight(last) : last.height));
-    });
-    if (page.height + needed > pageHeight + tolerance) finishPage();
+    const fits = () => {
+      const needed = groups.reduce((sum, group, index) => {
+        const last = group.at(-1)!;
+        return sum + (index === 0 ? gapOf(group[0]!) : group[0]!.gap)
+          + wholeLines(heightOf(group, index === groups.length - 1 ? minimumHeight(last) : last.height));
+      }, 0);
+      return page.height + needed <= pageHeight + tolerance;
+    };
+    if (!fits()) finishPage();
+    if (!fits()) for (const block of waiting) if (block.notice) block.height = Math.min(block.height, block.notice.compactHeight);
     for (const group of groups) {
       const height = heightOf(group, group.at(-1)!.height);
       const above = Math.max(0, wholeLines(height) - height) * shareAbove;
@@ -133,8 +175,11 @@ export function createPaginator(pageHeight: number, line: number) {
     pages,
     add(block: MeasuredBlock) {
       if (block.startsPage && waiting.length === 0) finishPage();
-      waiting.push(block);
-      if (!block.keepWithNext) flush();
+      const last = waiting.at(-1);
+      if (last?.holdsNext) waiting[waiting.length - 1] = hold(last, block);
+      else waiting.push({ ...block });
+      const { keepWithNext, holdsNext } = waiting.at(-1)!;
+      if (!keepWithNext && !holdsNext) flush();
     },
     finish() {
       flush();
@@ -156,7 +201,10 @@ export function createChunker(targetHeight: number) {
     pages,
     add(block: MeasuredBlock) {
       page.height += block.gap + block.height;
-      page.fragments.push({ blockIndex: block.blockIndex, start: 0, end: block.length, isStart: true, isEnd: true, above: 0, below: 0 });
+      page.fragments.push({
+        blockIndex: block.blockIndex, start: 0, end: block.length, isStart: true, isEnd: true, above: 0, below: 0,
+        ...(block.notice ? { notice: 'full' } : {}),
+      });
       if (page.height >= targetHeight) finishChunk();
     },
     finish() {

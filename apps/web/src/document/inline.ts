@@ -1,6 +1,34 @@
 import { heightOf, middleOf, overlap, unionAll, widthOf } from './geometry.ts';
+import type { Box } from './geometry.ts';
 import { piecesOf, segmentText } from './layout.ts';
 import type { Region, Segment } from './layout.ts';
+import { isWordless } from './regions.ts';
+
+/**
+ * The steps of a calculation, one below the other with fractions in them, are one formula. Parted,
+ * the figure beside them could come between.
+ */
+export function gatherFormulas(segments: Set<Segment>, bodySize: number): Region[] {
+  const isStep = (segment: Segment) => segment.inline?.some(({ inline }) => inline === 'fraction') === true &&
+    /[=≈≡∝<>≤≥]/.test(segmentText(segment)) && isWordless(segmentText(segment));
+  const boxOf = ({ box, inline = [] }: Segment) => unionAll([box, ...inline.map((region) => region.box)]);
+  const found: { box: Box; steps: Segment[] }[] = [];
+  // A last step without a fraction, such as the result.
+  const isFurther = (segment: Segment) => /^[=≈≡∝<>≤≥]/.test(segmentText(segment)) && isWordless(segmentText(segment));
+  for (const step of [...segments].filter((segment) => isStep(segment) || isFurther(segment)).sort((a, b) => a.box[1] - b.box[1])) {
+    const box = boxOf(step);
+    const above = found.find((formula) => box[1] - formula.box[3] < bodySize * 0.6 && box[1] > formula.box[1] &&
+      overlap(formula.box[0], formula.box[2], box[0], box[2]) > 0);
+    if (above) {
+      above.steps.push(step);
+      above.box = unionAll([above.box, box]);
+    } else if (isStep(step)) found.push({ box, steps: [step] });
+  }
+  return found.filter(({ steps }) => steps.length > 1).map(({ box, steps }) => {
+    for (const step of steps) segments.delete(step);
+    return { kind: 'equation', box, pieces: steps.flatMap(piecesOf) };
+  });
+}
 
 /** On the same line of text, although a fraction or an icon may be taller than the line. */
 function isLevel(segment: Segment, region: Region) {

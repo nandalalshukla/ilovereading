@@ -7,18 +7,20 @@ import { FactsContext } from './book-context';
 import { bookFacts } from './book-facts';
 import { coverageNotes } from './coverage-notes';
 import { PageContent } from './page-content';
+import { wholeBlock } from './paginate';
+import type { Fragment } from './paginate';
 import { sampleDocument } from './test-support';
 
 // Drawing needs a browser. Only the text is rendered here.
 vi.mock('./source-render', () => ({ renderCrop: () => Promise.resolve() }));
 
-function render(document: ReflowDocument, highlight?: { blockId: string; start: number; end: number }, height = 4000) {
+function render(document: ReflowDocument, highlight?: { blockId: string; start: number; end: number }, height = 4000, form: Fragment['notice'] = 'full') {
   const { blocks } = document;
-  const fragments = blocks.map((block, blockIndex) => ({
-    blockIndex, start: 0, end: isTextBlock(block) ? block.text.length : 0, isStart: true, isEnd: true, above: 0, below: 0,
-  }));
   const pages = new Map([[0, { width: 600, height, rotation: 0 }]]);
-  return renderToStaticMarkup(createElement(FactsContext, { value: bookFacts(document, pages) }, createElement(PageContent, {
+  const facts = bookFacts(document, pages);
+  const fragments = blocks.flatMap((_, blockIndex) => wholeBlock(blocks, blockIndex, facts))
+    .map((fragment) => (fragment.notice ? { ...fragment, notice: form } : fragment));
+  return renderToStaticMarkup(createElement(FactsContext, { value: facts }, createElement(PageContent, {
     blocks, fragments, area: { width: 300, height: 500 },
     highlights: new Map(highlight ? [[highlight.blockId, [{ id: 'h', range: highlight }]]] : []),
   })));
@@ -155,6 +157,46 @@ describe('what is missing', () => {
     expect(html).toContain('reflow-crop');
     expect(html).toContain('A form entry, comment or stamp, shown as on PDF page 1. It is not in the text.');
     expect(html).not.toContain('are only on the original page');
+  });
+});
+
+describe('what may be wrong', () => {
+  function doubtful(samples: Parameters<typeof sampleDocument>[0]) {
+    const document = sampleDocument(samples);
+    document.coverage = [{ pageIndex: 0, warnings: ['uncertain-order'], totalRuns: 1, inBlocks: 1, inRegions: 0, excluded: [] }];
+    return document;
+  }
+  const sentence = 'On PDF page 1, the order of the text may be wrong.';
+
+  it('is said before the text and outside of it', () => {
+    const html = render(doubtful([{ id: 'a', text: 'First words.' }, { id: 'b', text: 'More.' }]));
+    const order = ['role="note"', sentence, 'View original page 1', '<p data-block-index="0"', 'First words.'].map((part) => html.indexOf(part));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(html).toMatch(/role="note" aria-label="Notice from the reader, not part of the book"/);
+    // Whatever counts, selects or copies text looks at elements with a block only.
+    expect(html.slice(0, html.indexOf('<p data-block-index'))).not.toContain('data-block');
+    expect(html).toContain('class="reflow-paragraph reflow-noted"');
+  });
+
+  it('stands between lists, not in one', () => {
+    const document = doubtful([{ id: 'a', type: 'listItem', text: '• One' }, { id: 'b', type: 'listItem', text: '• Two' }]);
+    document.blocks[0]!.sources[0]!.pageIndex = 1;
+    expect(render(document)).toMatch(/<ul>.*One.*<\/ul><div data-notice="1".*role="note".*<\/div><ul>.*Two.*<\/ul>/);
+  });
+
+  it('leaves room for itself above a picture as high as the page', () => {
+    const height = (document: ReflowDocument) => Number(/block-size:(\d+)px/.exec(render(document, undefined, 800))?.[1]);
+    const document = doubtful([{ id: 'a', type: 'heading', text: 'Title' }, { id: 'b', region: true }, { id: 'c', text: 'Text.' }]);
+    document.blocks[1]!.sources[0]!.bbox = [0, 0, 0.3, 1];
+    const plain = sampleDocument([]);
+    expect(height(document)).toBeLessThan(height({ ...plain, blocks: document.blocks }) - 80);
+  });
+
+  it('has a short form that still tells a screen reader everything', () => {
+    const html = render(doubtful([{ id: 'a', text: 'Words.' }]), undefined, 800, 'compact');
+    expect(html).toContain(`<p class="reflow-hidden">${sentence}</p>`);
+    expect(html).toContain('Text may be wrong. View original page 1');
   });
 });
 

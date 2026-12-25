@@ -72,9 +72,27 @@ function sameExtent(a: Box, b: Box) {
   return Math.abs(a[0] - b[0]) <= 3 && Math.abs(a[2] - b[2]) <= 3;
 }
 
+/**
+ * Algorithms between three rules, with the title below the first one. Their steps, line numbers and
+ * remarks only make sense in the places they are printed at, often next to another algorithm.
+ */
+function findAlgorithms(rules: readonly Box[], pieces: readonly Piece[]): Region[] {
+  const wide = rules.filter((box) => widthOf(box) > 40 && widthOf(box) > heightOf(box)).sort((a, b) => a[1] - b[1]);
+  return wide.flatMap((first) => {
+    const [title, last] = wide.filter((box) => box[1] > first[3] && sameExtent(first, box));
+    if (!title || !last) return [];
+    const heading = rowsOf(takeInside(pieces, union(first, title)).inside);
+    if (heading.length === 0 || heading.length > 3 || !/^(?:Algorithm|Procedure) \d+\b/i.test(heading[0]!.text)) return [];
+    const box = union(first, last);
+    const { inside } = takeInside(pieces, box, 1);
+    return [{ kind: 'figure', box: union(box, unionAll(inside.map((piece) => piece.box))), pieces: inside, isText: 'code' }];
+  });
+}
+
 /** Tables drawn with horizontal rules only. */
 function findRuledTables(rules: readonly Box[], pieces: readonly Piece[]): Region[] {
   const tables: Region[] = [];
+  let left = [...pieces];
   const remaining = rules.filter((box) => widthOf(box) > 40 && widthOf(box) > heightOf(box)).sort((a, b) => a[1] - b[1]);
   while (remaining.length > 0) {
     const first = remaining.shift()!;
@@ -82,10 +100,12 @@ function findRuledTables(rules: readonly Box[], pieces: readonly Piece[]): Regio
     for (let length = chain.length; length >= 2; length -= 1) {
       const used = chain.slice(0, length);
       const box = unionAll(used);
-      const { inside } = takeInside(pieces, box, 1);
+      // Rules of one table can differ in width by a little, and its rows must not be counted for each of them.
+      const { inside, outside } = takeInside(left, box, 1);
       const rows = rowsOf(inside);
       if (rows.length < 2 || !isTabular(rows) || rows.some((row) => row.segments.length === 1 && row.text.length > 80) || goesOnAsText(rows)) continue;
       tables.push({ kind: 'table', box: union(box, unionAll(inside.map((piece) => piece.box))), pieces: inside });
+      left = outside;
       for (const rule of used.slice(1)) remaining.splice(remaining.indexOf(rule), 1);
       break;
     }
@@ -170,15 +190,22 @@ function findFractions(rules: readonly Box[], pieces: readonly Piece[], bodySize
   const found: { region: Region; rule: Box }[] = [];
   const taken = new Set<Piece>();
   for (const rule of rules) {
-    if (widthOf(rule) > bodySize * 12 || widthOf(rule) < heightOf(rule) || rule[3] - rule[1] > 2) continue;
+    if (widthOf(rule) > bodySize * 40 || widthOf(rule) < heightOf(rule) || rule[3] - rule[1] > 2) continue;
     const level = middleOf(rule);
     const near = pieces.filter((piece) => !taken.has(piece) && Math.abs(middleOf(piece.box) - level) < piece.size * 2.5);
     const within = near.filter(({ box, size }) => box[0] > rule[0] - size * 0.5 && box[2] < rule[2] + size * 0.5);
-    const above = within.filter(({ box, size }) => middleOf(box) < level - size * 0.2 && level - box[3] < size * 0.35);
-    const below = within.filter(({ box, size }) => middleOf(box) > level + size * 0.2 && box[1] - level < size * 0.35);
+    /** With the raised and lowered figures of its line, which stand further from the bar. */
+    const withScripts = (side: readonly Piece[], direction: -1 | 1) => side.length === 0 ? [] : within.filter((piece) => side.includes(piece) ||
+      ((middleOf(piece.box) - level) * direction > 0 && side.some(({ box, size }) => piece.size < size * 0.85 &&
+        overlap(piece.box[1], piece.box[3], box[1], box[3]) > heightOf(piece.box) * 0.3)));
+    const above = withScripts(within.filter(({ box, size }) => middleOf(box) < level - size * 0.2 && level - box[3] < size * 0.35), -1);
+    const below = withScripts(within.filter(({ box, size }) => middleOf(box) > level + size * 0.2 && box[1] - level < size * 0.35), 1);
     const parts = [...above, ...below];
     const beside = near.filter((piece) => !parts.includes(piece) && Math.abs(middleOf(piece.box) - level) < piece.size * 0.28 &&
       Math.max(piece.box[0] - rule[2], rule[0] - piece.box[2]) < piece.size * 2);
+    // A long rule parts the cells of a table or two notes, unless a sign stands before it and formulas on both sides.
+    if (widthOf(rule) > bodySize * 12 && !(beside.some(({ text }) => /^[=≈≡∝<>≤≥+−]$/.test(text.trim())) &&
+      [above, below].every((side) => side.length > 0 && isWordlessFormula(piecesText(side))))) continue;
     const digits = (side: readonly Piece[]) => /^\d{1,4}$/.test(piecesText(side));
     let members: Piece[] = [];
     if (above.length > 0 && below.length > 0 && (beside.length > 0 || (digits(above) && digits(below)))) members = parts;
@@ -322,6 +349,7 @@ export function findRegions(
     else if (heightOf(box) < bodySize * 1.8 && widthOf(box) < bodySize * 1.8) claim({ kind: 'figure', box, pieces: inside, inline: 'mark', label: '' });
     else claim({ kind: 'figure', box, pieces: inside });
   }
+  for (const algorithm of findAlgorithms(rules, pieces)) claim(algorithm);
   for (const table of findRuledTables(rules.filter((rule) => !inFraction.has(rule)), pieces)) claim(table);
 
   const merged = mergeOverlapping(regions);
@@ -363,6 +391,9 @@ function hasWords(text: string) {
 /** Nothing but symbols, single letters and names of functions. */
 export const isWordless = (text: string) =>
   (text.match(/\p{L}{2,}/gu) ?? []).every((word) => functionNames.test(word));
+
+/** The same where two letters next to each other may be a product. */
+export const isWordlessFormula = (text: string) => isWordless(text.replace(/(?<!\p{L})\p{L}{2}(?!\p{L})/gu, ''));
 
 /** Displayed formulas, judged from symbols, the absence of words, and white space around them. */
 export function isEquation(row: Row, before: Row | undefined, after: Row | undefined, left: number, pitch: number) {

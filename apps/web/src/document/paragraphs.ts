@@ -3,7 +3,7 @@ import type { Box } from './geometry.ts';
 import { isOptions, isRegion, isTabular, joinRegions, piecesOf, segmentText, startsWithMark, toRows } from './layout.ts';
 import type { Leaf, Region, Row, Segment } from './layout.ts';
 import { isCaption } from './figures.ts';
-import { belongsToEquation, findLetterGrid, findPlainTable, isEquation, isFormulaPart, isWordless } from './regions.ts';
+import { belongsToEquation, findLetterGrid, findPlainTable, isEquation, isFormulaPart, isWordless, isWordlessFormula } from './regions.ts';
 import { endsSentence, enumerator, isMonospaced } from './text.ts';
 
 export type TextDraft = {
@@ -130,11 +130,43 @@ function findCode(rows: readonly Row[], start: number) {
   return end - start >= 2 ? end : null;
 }
 
-/** A line of nothing but symbols around a fraction is one formula. */
+/** A line of nothing but symbols and names of functions around a fraction is one formula. */
 function asFormula(row: Row): Region | null {
   const inline = row.segments.flatMap(({ inline: own = [] }) => own);
-  if (!inline.some(({ inline: kind }) => kind === 'fraction') || !isWordless(row.text)) return null;
+  const rest = row.text.replace(/\p{L}+(?=\s?\()/gu, '');
+  if (!inline.some(({ inline: kind }) => kind === 'fraction') || !isWordlessFormula(rest)) return null;
   return { kind: 'equation', box: unionAll([row.box, ...inline.map(({ box }) => box)]), pieces: row.segments.flatMap(piecesOf) };
+}
+
+const isOnlyBrackets = ({ text }: Row) => /^[\s()[\]{}|√]+$/.test(text);
+
+/**
+ * Tall brackets stand on a baseline of their own and hang down from it. Without them their formula
+ * would read as a different one, so it is shown as it is printed. Takes these rows out of the others.
+ */
+function takeTallFormulas(rows: Row[]): Region[] {
+  const found: Region[] = [];
+  for (const brackets of rows.filter(isOnlyBrackets)) {
+    const around = rows.filter(({ text, box, size }) => /[=<>≤≥⩽⩾≈≠≡∼+−]/.test(text) && isWordlessFormula(text) &&
+      overlap(box[1], box[3], brackets.box[1], brackets.box[3] + brackets.size) > size * 0.6 && overlap(box[0], box[2], brackets.box[0], brackets.box[2]) > 0);
+    if (around.length === 0) continue;
+    const own = [...around, brackets];
+    for (const row of own) rows.splice(rows.indexOf(row), 1);
+    const inline = own.flatMap(({ segments }) => segments.flatMap((segment) => segment.inline ?? []));
+    found.push({
+      kind: 'equation', box: unionAll([...own, ...inline].map(({ box }) => box)), pieces: own.flatMap(({ segments }) => segments.flatMap(piecesOf)),
+    });
+  }
+  return found;
+}
+
+const atMargin = /^(?:\(\d{1,3}(?:\.\d+)?[a-z]?\)|[^\p{L}\p{N}\s]{1,2})$/u;
+
+/** Formulas side by side, or a line with its number, a sign or the end mark of a proof at the margin. */
+function isReadAcross({ segments }: Row) {
+  const texts = segments.map(segmentText);
+  if (texts.length === 2 && atMargin.test(texts[1]!)) return true;
+  return texts.some((text) => /[=<>≤≥⩽⩾≈≠≡∝→:]/.test(text)) && texts.every((text) => isWordless(text) || atMargin.test(text));
 }
 
 /** Words that stand on top of each other. Neighbours touch at most. */
@@ -144,9 +176,18 @@ function hasMixedWords({ segments }: Row) {
     overlapArea(word.box, other.box) > Math.min(areaOf(word.box), areaOf(other.box)) * 0.5));
 }
 
+/** Whether a word of the line stands at the end of the next one, and not only in its own. */
+const reachesInto = ({ segments }: Row, beside: Row) => segments.flatMap(({ pieces }) => pieces).some(({ box, size }) =>
+  overlap(box[1], box[3], beside.box[1], beside.box[3]) > heightOf(beside.box) * 0.5 &&
+  Math.max(beside.box[0] - box[2], box[0] - beside.box[2]) > -size && Math.max(beside.box[0] - box[2], box[0] - beside.box[2]) < size * 1.6);
+
 /** Merges a leaf's segments into rows. Null when the rows look like columns nobody could separate. */
 export function readColumn(
-  leaf: Leaf, pageIndex: number, bodySize: number, { marks, pictures }: Pick<Column, 'marks' | 'pictures'>,
+  leaf: Leaf, pageIndex: number, bodySize: number,
+  { marks, pictures, isTyped }: Pick<Column, 'marks' | 'pictures'> & {
+    /** The document as a whole is set in a typewriter face, so its lines are prose and no code sample. */
+    isTyped: boolean;
+  },
 ): Column | null {
   const rows = placeDropCaps(leaf.elements.flatMap((element) => isRegion(element) ? [] : [element.segment]), bodySize);
   const regions: Region[] = leaf.elements.flatMap((element) => isRegion(element) ? [element.region] : []);
@@ -154,14 +195,17 @@ export function readColumn(
   // Recognition read two lines as one and mixed their words.
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     if (!isRecognized(rows[index]!) || !hasMixedWords(rows[index]!)) continue;
-    const [row] = rows.splice(index, 1);
-    regions.push({ kind: 'unknown', box: row!.box, pieces: row!.segments.flatMap(piecesOf), isText: true });
+    const mixed = [rows[index]!];
+    // The box of a word with a stroke of a pen on it can reach into the line it belongs to.
+    for (const beside of [rows[index - 1], rows[index + 1]]) if (beside && reachesInto(mixed[0]!, beside)) mixed.push(beside);
+    mixed.sort((a, b) => a.box[1] - b.box[1]);
+    rows.splice(rows.indexOf(mixed[0]!), mixed.length);
+    index = Math.min(index, rows.length);
+    regions.push({ kind: 'unknown', box: unionAll(mixed.map(({ box }) => box)), pieces: mixed.flatMap(({ segments }) => segments.flatMap(piecesOf)), isText: 'prose' });
   }
   const kept: Row[] = [];
-  const codeRows = rows.filter(isMonospaced).length;
   for (let index = 0; index < rows.length; index += 1) {
-    // A page set entirely in a typewriter face is prose, not a code sample.
-    const code = codeRows < rows.length * 0.6 ? findCode(rows, index) : null;
+    const code = isTyped ? null : findCode(rows, index);
     const end = code ?? findLetterGrid(rows, index) ?? findPlainTable(rows, index, bodySize);
     if (end === null) {
       kept.push(rows[index]!);
@@ -172,6 +216,7 @@ export function readColumn(
       kind: code ? 'unknown' : 'table',
       box: unionAll(cells.map(({ box }) => box)),
       pieces: cells.flatMap(({ segments }) => segments.flatMap(piecesOf)),
+      ...(code ? { isText: 'code' as const } : {}),
     });
     index = end - 1;
   }
@@ -198,8 +243,10 @@ export function readColumn(
     }
   }
 
+  const lines = [...kept];
+  regions.push(...takeTallFormulas(lines));
   const items = [
-    ...kept.map((row): Item => {
+    ...lines.map((row): Item => {
       const region = asFormula(row);
       return region ? { region } : { row };
     }),
@@ -216,7 +263,11 @@ export function readColumn(
   const left = common.length > 0
     ? Math.min(...kept.filter(({ box }) => Math.abs(Math.round(box[0] / 3) - bin) <= 1).map(({ box }) => box[0]))
     : Math.min(...kept.map(({ box }) => box[0]));
-  const textRight = Math.max(...kept.map(({ box }) => box[2]));
+  let textRight = Math.max(...kept.map(({ box }) => box[2]));
+  // One line that reaches far beyond an edge that others share, such as a page title at the foot, has no part in the margin.
+  const within = Math.max(...kept.filter(({ box, size }) => box[2] < textRight - size * 3).map(({ box }) => box[2]));
+  const beyond = kept.filter(({ box }) => box[2] > within);
+  if (beyond.length === 1 && kept.filter(({ box, size }) => box[2] > within - size * 0.5).length >= 5) textRight = within;
   const reaching = kept.filter(({ box, size }) => box[2] > textRight - size * 0.5).length;
   // Several lines show the margin themselves. Otherwise a figure is better evidence than one line.
   const right = reaching >= 2 || kept.length >= 4 ? textRight : Math.max(textRight, ...regions.flatMap(({ kind, box }) => kind === 'unknown' ? [] : [box[2]]));
@@ -225,7 +276,10 @@ export function readColumn(
     const next = kept[index + 1];
     if (next && sameSize(row.size, next.size, isRecognized(row) ? 1.2 : 1.05)) pitches.push((middleOf(next.box) - middleOf(row.box)) / row.size);
   }
-  return { items, edges: { left, right, rows: kept.length, pageIndex }, pitches, pageIndex, marks, pictures, cell: leaf.cell === true, gapped: ambiguous.length > 1 };
+  return {
+    items, edges: { left, right, rows: kept.length, pageIndex }, pitches, pageIndex, marks, pictures, cell: leaf.cell === true,
+    gapped: ambiguous.filter((row) => !isReadAcross(row)).length > 1,
+  };
 }
 
 /** A column of one or two lines cannot show its own margins, so borrow them from a longer one. */
@@ -306,12 +360,20 @@ function joinFormulaParts(drafts: readonly Draft[], bodySize: number) {
     return overlap(box[1], box[3], around[1], around[3]) > bodySize * 0.05 && box[0] > around[0] && box[2] < around[2];
   };
   const boxOfDraft = (draft: Draft) => draft.kind === 'region' ? draft.region.box : draft.rows[0]!.row.box;
+  /** The next step of a calculation, in a line of its own that opens with "=". */
+  const goesOn = (last: Draft, next: Draft) => {
+    const pieces = next.kind === 'region' ? next.region.pieces : next.rows[0]!.row.segments.flatMap(piecesOf);
+    const first = pieces.reduce((left, piece) => piece.box[0] < left.box[0] ? piece : left, pieces[0]!);
+    const [above, below] = [boxOfDraft(last), boxOfDraft(next)];
+    return last.kind === 'region' && last.region.kind === 'equation' && /^[=≈≡≤≥<>]/.test(first?.text ?? '') &&
+      below[1] - above[3] < bodySize && below[1] > above[1] && overlap(above[0], above[2], below[0], below[2]) > 0;
+  };
   for (const draft of drafts) {
     const last = joined.at(-1);
     const isFormula = [last, draft].some((own) => own?.kind === 'region' ? own.region.kind === 'equation'
       : own?.rows.length === 1 && /=.*√/.test(own.rows[0]!.row.text));
     if (!last || !isFormula || !(isWithin(last, draft) || isWithin(draft, last)
-      || (isPart(last) && isPart(draft) && isTouching(boxOfDraft(last), boxOfDraft(draft))))) {
+      || (isPart(last) && isPart(draft) && (isTouching(boxOfDraft(last), boxOfDraft(draft)) || goesOn(last, draft))))) {
       joined.push(draft);
       continue;
     }
@@ -438,7 +500,7 @@ export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: nu
     );
     // Titles are centred or ragged, so their line ends say nothing about paragraphs.
     const isLater = (other: Row | undefined) => entries !== null && other !== undefined && Math.abs(other.box[0] - entries.further) < other.size * 0.4;
-    const isEntry = entries !== null && Math.abs(row.box[0] - entries.entry) < row.size * 0.4 && (entries.onlyEntries || isLater(previous) || isLater(rowAt(index + 1)));
+    const isEntry = row.segments[0]!.opensEntry === true || entries !== null && Math.abs(row.box[0] - entries.entry) < row.size * 0.4 && (entries.onlyEntries || isLater(previous) || isLater(rowAt(index + 1)));
     const continuesTitle = previous !== undefined && !spaced && !restyled &&
       isDisplaySize(row, row.size, bodySize);
     const opensCaption = isCaption(row, bodySize) && (!previous || spaced || endedShort || restyled);

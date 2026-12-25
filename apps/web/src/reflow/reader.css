@@ -519,7 +519,7 @@
   content: '] ';
 }
 
-/* What is missing at this place. Not text of the book, so it looks and behaves differently. */
+/* What may be wrong or is missing at this place. Not text of the book, so it looks and behaves differently. */
 .reflow-text .reflow-notice {
   padding-block: .5em;
   color: var(--ink-soft);
@@ -543,6 +543,15 @@
 
 .reflow-notice .reflow-link {
   padding-inline: 0;
+}
+
+/* A line apart from the text before it, and close to the text it is about. */
+.reflow-text .reflow-start-notice {
+  margin-block-start: var(--reflow-line);
+}
+
+.reflow-text .reflow-noted.reflow-noted {
+  margin-block-start: 0;
 }
 
 /* The page's own top margin replaces the space above its first block. */

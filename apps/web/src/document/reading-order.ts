@@ -1,4 +1,4 @@
-import { heightOf, median, middleOf, overlap, unionAll } from './geometry.ts';
+import { areaOf, centerInside, heightOf, median, middleOf, overlap, overlapArea, unionAll } from './geometry.ts';
 import type { Box } from './geometry.ts';
 import { isKey, isSpaced, readFacing, usualPitches } from './facing.ts';
 import type { Facing, Line } from './facing.ts';
@@ -23,6 +23,8 @@ type Search = {
   /** Groups are put into lines again and again while their gutters are compared. */
   lines: Map<string, Line[]>;
   ids: Map<Element, number>;
+  /** Boxes that are drawn around text. */
+  frames: readonly Box[];
   left: number;
   /** Bands of the page whose order is not certain. */
   doubts: number;
@@ -182,9 +184,17 @@ function readParts(band: Band, cuts: readonly Cut[], edges: Edges, search: Searc
   return { parts, plain: parts.every(({ facing }) => !facing || (isPlain(facing) ? !(isColumns && isWeak(facing)) : !cutsText && facing.read === 'columns')) };
 }
 
+function areFramedApart(sides: Sides, { frames }: Search) {
+  const [left, right] = sides.map((side) => unionAll(side.map(({ box }) => box))) as [Box, Box];
+  const holds = (frame: Box, box: Box) => centerInside(box, frame) && overlapArea(frame, box) > areaOf(box) * 0.95;
+  return frames.some((frame) => holds(frame, left) && !holds(frame, right)) && frames.some((frame) => holds(frame, right) && !holds(frame, left));
+}
+
 /** Reads each band, and tries whether titles or white space inside a band make its rows plain. */
 function settle(band: Band, edges: Edges, lineHeight: number, search: Search): Band[] {
   if (!band.sides) return [band];
+  // A frame around each side parts them more plainly than anything in the text.
+  if (areFramedApart(band.sides, search)) return [{ ...band, facing: { read: 'columns', proven: true } }];
   const whole = readSides(band.sides, edges, search);
   const wholeBand = [{ ...band, ...(whole ? { facing: whole } : {}) }];
   const titles = findTitles(band.sides, search);
@@ -431,8 +441,8 @@ function asPicture(elements: readonly Element[], kind: 'table' | 'unknown'): Lea
 }
 
 /** Column regions in reading order, or null when the page is too scattered to trust one. */
-export function orderElements(elements: Element[]): ReadingOrder | null {
-  const search: Search = { known: new Map(), lines: new Map(), ids: new Map(elements.map((element, index) => [element, index])), left: maxGroups, doubts: 0 };
+export function orderElements(elements: Element[], frames: readonly Box[] = []): ReadingOrder | null {
+  const search: Search = { known: new Map(), lines: new Map(), ids: new Map(elements.map((element, index) => [element, index])), frames, left: maxGroups, doubts: 0 };
   const order = orderGroup(elements, search, 0);
   // A page in many loose parts that nothing puts in order is better seen than read.
   return search.left > 0 && !(order?.doubtful && order.leaves.length > 12) ? order : null;

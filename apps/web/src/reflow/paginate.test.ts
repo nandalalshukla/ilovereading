@@ -146,6 +146,64 @@ describe('pagination', () => {
   });
 });
 
+describe('notices between the text', () => {
+  const notice = (blockIndex: number, height: number, extra: Partial<MeasuredBlock> = {}) => textBlock(blockIndex, 0, {
+    height, lines: null, keepWithNext: true, notice: { compactHeight: 10 }, ...extra,
+  });
+  const kinds = (pages: ReturnType<typeof paginate>) => pages.map(({ fragments }) => fragments.map((fragment) => fragment.notice ?? fragment.blockIndex));
+
+  it('take whole lines and stay with the start of the text below', () => {
+    const [first, second] = paginate(70, [textBlock(0, 3), notice(1, 24, { gap: 10 }), textBlock(1, 6)]);
+    expect(first!.fragments.map(({ blockIndex }) => blockIndex)).toEqual([0]);
+    expect(second!.fragments[0]).toMatchObject({ blockIndex: 1, start: 0, end: 0, notice: 'full', above: 0, below: 6 });
+    expect(second!.fragments[1]).toMatchObject({ blockIndex: 1, start: 0, end: 400 });
+  });
+
+  it('take a short form where the page would have no room for text', () => {
+    const heading = textBlock(1, 3, { keepWithNext: true });
+    expect(kinds(paginate(60, [textBlock(0, 1), notice(1, 45), heading, textBlock(2, 6)])))
+      .toEqual([[0], ['compact', 1, 2], [2]]);
+    expect(kinds(paginate(60, [textBlock(0, 1), notice(1, 20), heading, textBlock(2, 6)]))[1]![0]).toBe('compact');
+    expect(kinds(paginate(80, [textBlock(0, 2), notice(1, 20), heading, textBlock(2, 6)]))[1]![0]).toBe('full');
+  });
+
+  it('never fill a page alone, whatever the sizes are', () => {
+    for (let seed = 1; seed < 400; seed += 1) {
+      const pageHeight = 30 + (seed % 9) * 10;
+      const blocks = Array.from({ length: 12 }, (_, index) => {
+        const lines = (seed * (index + 3)) % 9 + 1;
+        const isMark = (seed + index) % 6 === 5;
+        const holdsNext = (seed + index) % 6 === 4 && index < 11;
+        return [
+          ...((seed * 7 + index) % 4 === 0 && !isMark ? [notice(index, 5 + (seed * index) % 60, { gap: 10 })] : []),
+          isMark && index > 0
+            ? textBlock(index, 0, { height: 17, length: 0, lines: null, gap: 10 })
+            : textBlock(index, lines, { gap: seed % 3 * 5, keepWithNext: (seed + index) % 5 === 0 && !holdsNext, holdsNext }),
+        ];
+      }).flat();
+      const isMark = (blockIndex: number) => blocks.some((block) => block.blockIndex === blockIndex && block.height === 17 && !block.notice);
+      const pages = paginate(pageHeight, blocks);
+      for (const { fragments } of pages) {
+        expect(fragments.some(({ notice: kind, blockIndex }) => !kind && !isMark(blockIndex)), `seed ${seed}`).toBe(true);
+      }
+      expect(pages.flatMap(({ fragments }) => fragments).filter(({ isStart }) => isStart).map(({ blockIndex, notice: kind }) => [blockIndex, Boolean(kind)]))
+        .toEqual(blocks.map((block) => [block.blockIndex, Boolean(block.notice)]));
+    }
+  });
+
+  it('are part of the scrolling view', () => {
+    const chunker = createChunker(1000);
+    for (const block of [textBlock(0, 1), notice(1, 24), textBlock(1, 1)]) chunker.add(block);
+    expect(kinds(chunker.finish())).toEqual([[0, 'full', 1]]);
+  });
+
+  it('start the page of a chapter', () => {
+    const heading = textBlock(1, 1, { startsPage: true, keepWithNext: true });
+    expect(kinds(paginate(100, [textBlock(0, 1), notice(1, 20, { startsPage: true }), heading, textBlock(2, 1)])))
+      .toEqual([[0], ['full', 1, 2]]);
+  });
+});
+
 it('groups whole blocks for scrolling', () => {
   const chunker = createChunker(50);
   [textBlock(0, 3), textBlock(1, 3), textBlock(2, 1)].forEach((block) => chunker.add(block));

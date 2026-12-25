@@ -26,7 +26,15 @@ export type Glyph = {
   from: readonly [number, number];
   to: readonly [number, number];
   size: number;
+  /** Whether it is painted. The words that recognition put behind or on a scan are not. */
   visible: boolean;
+  /** It lies outside the area that the file lets drawing show in. */
+  clipped: boolean;
+  /** The font's name in PDF.js, and the character that this font draws the glyph with. */
+  font: string;
+  drawnAs: string;
+  /** The code in the file, before any name was looked up. */
+  code: number;
   order: number;
 };
 
@@ -135,7 +143,10 @@ type State = {
   mode: number;
 };
 
-type PdfGlyph = { unicode?: string; width?: number; isSpace?: boolean };
+type PdfGlyph = { unicode?: string; width?: number; isSpace?: boolean; fontChar?: string; originalCharCode?: number };
+
+/** Height of the middle of a small letter above its baseline, in units of the type size. */
+const middleOfLetters = 0.25;
 
 /** Fewer different letters may share a width by chance. */
 const enoughLetters = 6;
@@ -198,10 +209,13 @@ export function readOperators({ fnArray, argsArray }: OperatorList, crop: UserBo
       if (glyphs.length < maxGlyphs) {
         // Modes 3 and 7 paint nothing. They hold the text layer of a scan.
         const visible = state.mode % 4 !== 3 && (state.fillAlpha > 0 || state.mode % 4 !== 0);
+        const [centerX, centerY] = place(matrix, x + advance * state.stretch / 2, y + state.rise + state.size * middleOfLetters);
+        const [left, bottom, right, top] = state.clip;
         glyphs.push({
           text: item.unicode ?? '', from: place(matrix, x, y + state.rise),
           to: place(matrix, x + advance * state.stretch, y + state.rise),
-          size: Math.abs(state.size) * unit, visible, order,
+          size: Math.abs(state.size) * unit, visible, clipped: centerX < left || centerX > right || centerY < bottom || centerY > top,
+          font: state.font, drawnAs: item.fontChar ?? '', code: item.originalCharCode ?? -1, order,
         });
       }
       x += (advance + spacing) * state.stretch;
