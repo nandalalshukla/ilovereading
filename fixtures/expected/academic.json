@@ -1,0 +1,87 @@
+{
+  "fixture": "academic.pdf",
+  "pages": 1,
+  "excluded": [],
+  "warnings": {},
+  "blocks": [
+    {
+      "type": "heading",
+      "level": 1,
+      "pageIndex": 0,
+      "text": "A Study of Two Springs"
+    },
+    {
+      "type": "heading",
+      "pageIndex": 0,
+      "text": "Method and equipment"
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "Measure each spring twice."
+    },
+    {
+      "type": "region",
+      "kind": "table",
+      "pageIndex": 0,
+      "bbox": [
+        0.075,
+        0.3767,
+        0.45,
+        0.5433
+      ],
+      "contains": [
+        "Spring",
+        "Length",
+        "A",
+        "10 cm",
+        "B",
+        "7 cm"
+      ]
+    },
+    {
+      "type": "region",
+      "kind": "equation",
+      "pageIndex": 0,
+      "bbox": [
+        0.075,
+        0.6667,
+        0.175,
+        0.6917
+      ],
+      "contains": [
+        "F",
+        "=",
+        "k",
+        "x"
+      ]
+    },
+    {
+      "type": "heading",
+      "pageIndex": 0,
+      "text": "Observations"
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "Spring A stretched farther."
+    },
+    {
+      "type": "region",
+      "kind": "figure",
+      "pageIndex": 0,
+      "bbox": [
+        0.5875,
+        0.415,
+        0.6979,
+        0.525
+      ],
+      "contains": []
+    },
+    {
+      "type": "caption",
+      "pageIndex": 0,
+      "text": "Figure 1. Relative lengths."
+    }
+  ]
+}

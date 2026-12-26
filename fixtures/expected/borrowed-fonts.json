@@ -1,0 +1,18 @@
+{
+  "fixture": "borrowed-fonts.pdf",
+  "pages": 2,
+  "excluded": [],
+  "warnings": {},
+  "blocks": [
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "昨年の冬、古い橋が大水で壊れた。"
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 1,
+      "text": "The angles of the roof are called αβγ"
+    }
+  ]
+}

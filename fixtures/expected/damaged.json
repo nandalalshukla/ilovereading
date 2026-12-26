@@ -1,0 +1,51 @@
+{
+  "fixture": "damaged.pdf",
+  "pages": 4,
+  "excluded": [],
+  "warnings": {
+    "1": [
+      "page-damaged"
+    ],
+    "3": [
+      "page-damaged"
+    ]
+  },
+  "blocks": [
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "This page arrived in one piece."
+    },
+    {
+      "type": "region",
+      "kind": "page",
+      "pageIndex": 1,
+      "bbox": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "contains": [],
+      "loss": "content"
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 3,
+      "text": "The ferryman counted the coins twice, and then a third time because the light was poor."
+    },
+    {
+      "type": "region",
+      "kind": "page",
+      "pageIndex": 3,
+      "bbox": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "contains": [],
+      "loss": "content"
+    }
+  ]
+}

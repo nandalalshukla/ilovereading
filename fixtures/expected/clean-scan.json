@@ -1,0 +1,24 @@
+{
+  "fixture": "clean-scan.pdf",
+  "pages": 1,
+  "excluded": [],
+  "warnings": {
+    "0": [
+      "ocr-required"
+    ]
+  },
+  "blocks": [
+    {
+      "type": "region",
+      "kind": "page",
+      "pageIndex": 0,
+      "bbox": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "contains": []
+    }
+  ]
+}

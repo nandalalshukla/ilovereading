@@ -1,0 +1,4 @@
+{
+  "fixture": "corrupt.pdf",
+  "error": "InvalidPDFException"
+}

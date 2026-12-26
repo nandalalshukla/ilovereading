@@ -1,0 +1,75 @@
+{
+  "fixture": "scan-formats.pdf",
+  "pages": 4,
+  "excluded": [],
+  "warnings": {
+    "0": [
+      "ocr-required"
+    ],
+    "1": [
+      "ocr-required"
+    ],
+    "2": [
+      "ocr-required"
+    ],
+    "3": [
+      "graphics-omitted"
+    ]
+  },
+  "blocks": [
+    {
+      "type": "region",
+      "kind": "page",
+      "pageIndex": 0,
+      "bbox": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "contains": []
+    },
+    {
+      "type": "region",
+      "kind": "page",
+      "pageIndex": 1,
+      "bbox": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "contains": []
+    },
+    {
+      "type": "region",
+      "kind": "page",
+      "pageIndex": 2,
+      "bbox": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "contains": []
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 3,
+      "text": "The clerk scanned this sheet in a hurry, and half of the picture never arrived."
+    },
+    {
+      "type": "region",
+      "kind": "figure",
+      "pageIndex": 3,
+      "bbox": [
+        0.15,
+        0.2111,
+        0.85,
+        0.3593
+      ],
+      "contains": [],
+      "loss": "picture"
+    }
+  ]
+}

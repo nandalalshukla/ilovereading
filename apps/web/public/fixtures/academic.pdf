@@ -1,0 +1,46 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 480 600] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 729 >>
+stream
+BT /F1 20 Tf 36 535 Td (A Study of Two Springs) Tj ET
+BT /F1 12 Tf 36 476 Td (Method and equipment) Tj ET
+BT /F1 12 Tf 264 476 Td (Observations) Tj ET
+BT /F1 12 Tf 36 457 Td (Measure each spring twice.) Tj ET
+BT /F1 12 Tf 264 457 Td (Spring A stretched farther.) Tj ET
+36 274 180 100 re S 36 309 m 216 309 l S 36 340 m 216 340 l S 124 274 m 124 374 l S
+BT /F1 12 Tf 46 351 Td (Spring) Tj ET
+BT /F1 12 Tf 134 351 Td (Length) Tj ET
+BT /F1 12 Tf 46 320 Td (A) Tj ET
+BT /F1 12 Tf 134 320 Td (10 cm) Tj ET
+BT /F1 12 Tf 46 286 Td (B) Tj ET
+BT /F1 12 Tf 134 286 Td (7 cm) Tj ET
+0.25 0.43 0.65 rg 282 285 20 66 re f 315 285 20 46 re f 0 g
+BT /F1 12 Tf 264 261 Td (Figure 1. Relative lengths.) Tj ET
+BT /F1 15 Tf 36 188 Td (F = k x) Tj ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f
+0000000009 00000 n
+0000000058 00000 n
+0000000115 00000 n
+0000000185 00000 n
+0000000311 00000 n
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1091
+%%EOF

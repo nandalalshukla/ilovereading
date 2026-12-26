@@ -1,0 +1,59 @@
+{
+  "fixture": "titles.pdf",
+  "pages": 4,
+  "excluded": [
+    {
+      "pageIndex": 0,
+      "reason": "page-number",
+      "text": "1"
+    },
+    {
+      "pageIndex": 1,
+      "reason": "page-number",
+      "text": "2"
+    },
+    {
+      "pageIndex": 2,
+      "reason": "page-number",
+      "text": "3"
+    }
+  ],
+  "warnings": {},
+  "blocks": [
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "Question 1"
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "Describe the harbour as the keeper would have seen it on a clear morning in June."
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 1,
+      "text": "Question 2"
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 1,
+      "text": "Explain why the ferry could not leave before the fog had lifted from the water."
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 2,
+      "text": "Question 3"
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 2,
+      "text": "Compare the two accounts of the storm and say which of them you believe."
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 3,
+      "text": "Notes"
+    }
+  ]
+}

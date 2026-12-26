@@ -1,0 +1,52 @@
+English OCR assets
+
+The browser worker from Tesseract.js 7.0.0 and the LSTM WebAssembly cores
+from tesseract.js-core 7.0.0 are distributed under Apache License 2.0.
+Their source repositories are https://github.com/naptha/tesseract.js and
+https://github.com/naptha/tesseract.js-core. Third-party notices shipped
+with the worker are in worker.min.js.LICENSE.txt in this directory.
+
+Libraries compiled into the core
+
+The core contains Tesseract (Apache License 2.0) from
+https://github.com/Balearica/tesseract, commit
+2a9c1c49c360462733c386d2a44fcd22c4e21411, a modified fork of
+https://github.com/tesseract-ocr/tesseract. It includes Tesseract's own
+pdf.ttf font.
+
+It also contains the libraries below. Their versions are the submodule
+commits of the v7.0.0 tag of tesseract.js-core. Messages or data of each
+library were found in both LSTM cores of the 7.0.0 package.
+
+  Leptonica   BSD 2-Clause style
+  libjpeg 9a  Independent JPEG Group licence
+  giflib      MIT
+  libpng      PNG Reference Library License 2
+  libtiff     libtiff licence
+  libwebp     BSD 3-Clause, with a patent grant
+  zlib        zlib licence
+
+This software is based in part on the work of the Independent JPEG Group.
+
+The build script uses Emscripten 4.0.15, whose runtime, musl libc (MIT) and
+LLVM libc++, libc++abi and compiler-rt (Apache License 2.0 with LLVM
+exceptions) become part of its output. Emscripten is offered under the MIT
+licence and the University of Illinois/NCSA licence.
+
+Not verified: the published binary was not rebuilt from source. The version
+of Emscripten comes from the build script, not from the binary. The build
+also compiles OpenLibm (MIT, ISC, BSD 2-Clause and FDLIBM terms), but no link
+step names it and no trace of it was found. Its notice is kept in case parts
+of it are present.
+
+All these licence texts are in CORE-LIBRARIES.txt in this directory.
+
+English model
+
+The English model is 4.0.0_best_int/eng.traineddata.gz from
+@tesseract.js-data/eng 1.0.0. The package declares MIT. The model is an
+integerized derivative of Tesseract's Apache License 2.0 tessdata_best,
+distributed by https://github.com/naptha/tessdata.
+Upstream model source: https://github.com/tesseract-ocr/tessdata_best.
+
+The Apache License 2.0 text is in Apache-2.0.txt in this directory.
