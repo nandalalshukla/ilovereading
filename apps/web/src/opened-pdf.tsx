@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
-import type { PDFDocumentProxy, PDFDocumentLoadingTask } from 'pdfjs-dist';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Source } from './pdf-inspector';
+import { ActionButton } from './action-button';
+import { displayName } from './file-name';
 import { PdfPage } from './pdf-page';
-import { openPdf, readPdf } from './pdf-source';
+import { readPdf } from './pdf-source';
+import { openOwnedPdf } from './storage/owned-pdf';
+import type { OwnedPdf } from './storage/owned-pdf';
 
 export default function OpenedPdf({ source }: { source: Source }) {
   const [document, setDocument] = useState<PDFDocumentProxy>();
@@ -18,14 +22,18 @@ export default function OpenedPdf({ source }: { source: Source }) {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    let task: PDFDocumentLoadingTask | undefined;
+    let opened: OwnedPdf | undefined;
     void (async () => {
       let blob: Blob;
       if ('file' in source) {
         blob = source.file;
       } else {
-        const response = await fetch(source.url, { signal });
-        if (!response.ok) throw new Error('Sample download failed');
+        const response = await fetch(source.url, { signal }).catch(() => undefined);
+        if (signal.aborted) return;
+        if (!response?.ok) {
+          setError('The sample could not be loaded. Check your connection and try again.');
+          return;
+        }
         blob = await response.blob();
       }
       const data = await readPdf(blob).catch((error: unknown) => {
@@ -33,21 +41,24 @@ export default function OpenedPdf({ source }: { source: Source }) {
         throw error;
       });
       if (signal.aborted) return;
-      task = openPdf(data);
-      const loaded = await task.promise;
+      opened = await openOwnedPdf({ data });
+      if (signal.aborted) {
+        opened.close();
+        return;
+      }
+      const loaded = await opened.promise;
       if (!signal.aborted) setDocument(loaded);
     })().catch((cause: unknown) => {
       if (signal.aborted) return;
       const message = cause instanceof Error && cause.name === 'PasswordException'
-        ? 'This PDF is password-protected. Password entry is pending in the lab.'
+        ? 'This PDF needs a password. This app cannot open it yet.'
         : 'The PDF could not be opened. Try a different file.';
       setError((previous) => previous || message);
-      void task?.destroy().catch(() => undefined);
-      task = undefined;
+      opened?.close();
     });
     return () => {
       controller.abort();
-      void task?.destroy().catch(() => undefined);
+      opened?.close();
     };
   }, [source]);
 
@@ -56,15 +67,11 @@ export default function OpenedPdf({ source }: { source: Source }) {
 
   return (
     <div className="inspection">
-      <h3>{source.name}</h3>
+      <h3>{displayName(source.name)}</h3>
       <div className="controls" aria-label="Page navigation">
-        <button type="button" disabled={page <= 1} onClick={() => navigate(-1)}>
-          Previous page
-        </button>
+        <ActionButton disabled={page <= 1} onClick={() => navigate(-1)}>Previous page</ActionButton>
         <span role="status">Page {page} of {document.numPages}</span>
-        <button type="button" disabled={page >= document.numPages} onClick={() => navigate(1)}>
-          Next page
-        </button>
+        <ActionButton disabled={page >= document.numPages} onClick={() => navigate(1)}>Next page</ActionButton>
       </div>
       <div className="controls">
         <button type="button" onClick={() => setQuarterTurns((current) => (current + 1) % 4)}>

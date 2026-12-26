@@ -1,0 +1,56 @@
+{
+  "fixture": "scan-drawing.pdf",
+  "pages": 2,
+  "excluded": [],
+  "warnings": {
+    "0": [
+      "ocr-required"
+    ]
+  },
+  "blocks": [
+    {
+      "type": "region",
+      "kind": "page",
+      "pageIndex": 0,
+      "bbox": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "contains": []
+    },
+    {
+      "type": "region",
+      "kind": "unknown",
+      "pageIndex": 1,
+      "bbox": [
+        0.15,
+        0.08,
+        0.65,
+        0.28
+      ],
+      "contains": []
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 1,
+      "text": "THE RIVER IS CALM THE BRIDGE IS CLEAR"
+    },
+    {
+      "type": "region",
+      "kind": "unknown",
+      "pageIndex": 1,
+      "bbox": [
+        0.35,
+        0.7333,
+        0.85,
+        0.9333
+      ],
+      "contains": []
+    }
+  ],
+  "omitted": [
+    "text-background"
+  ]
+}

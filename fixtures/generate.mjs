@@ -1,7 +1,14 @@
 import { Buffer } from 'node:buffer';
 import { URL } from 'node:url';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { deflateSync, gunzipSync } from 'node:zlib';
+import {
+  buildCorrupt, buildNovel, buildPassword, buildRotatedCrop, buildTwoColumn, earlierExpectations,
+} from './documents.mjs';
+import {
+  buildAnnotations, buildBorrowedFonts, buildDamaged, buildMarks, buildPhotoText, buildRows, buildScanDrawing,
+  buildScanFormats, buildTitles,
+} from './edge-cases.mjs';
 
 const outputDirectory = new URL('../apps/web/public/fixtures/', import.meta.url);
 
@@ -136,3 +143,27 @@ writePdf('rotated-scan.pdf', [{ scanWithText: sidewaysBlock }], sideways.image);
 
 const noisy = buildScanImage(addScannerNoise(scanPixels));
 writePdf('noisy-scan.pdf', [{ scanWithText: rasterBlock }], noisy.image);
+
+const documents = {
+  'novel.pdf': buildNovel(),
+  'two-column.pdf': buildTwoColumn(),
+  'rotated-crop.pdf': buildRotatedCrop(),
+  'password.pdf': buildPassword(),
+  'corrupt.pdf': buildCorrupt(),
+  'annotations.pdf': buildAnnotations(),
+  'damaged.pdf': buildDamaged(),
+  'photo-text.pdf': buildPhotoText(),
+  'rows.pdf': buildRows(),
+  'marks.pdf': buildMarks(),
+  'titles.pdf': buildTitles(),
+  'scan-drawing.pdf': buildScanDrawing(scanPixels),
+  'scan-formats.pdf': buildScanFormats(),
+  'borrowed-fonts.pdf': buildBorrowedFonts(),
+};
+const expectedDirectory = new URL('./expected/', import.meta.url);
+mkdirSync(expectedDirectory, { recursive: true });
+for (const [filename, { bytes }] of Object.entries(documents)) writeFileSync(new URL(filename, outputDirectory), bytes);
+for (const expected of [...earlierExpectations, ...Object.values(documents).map(({ expected }) => expected)]) {
+  const filename = expected.fixture.replace(/\.pdf$/, '.json');
+  writeFileSync(new URL(filename, expectedDirectory), `${JSON.stringify(expected, null, 2)}\n`);
+}

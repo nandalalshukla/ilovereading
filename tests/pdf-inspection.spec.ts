@@ -36,7 +36,7 @@ test('renders the academic sample figure and recovers after an invalid selection
     mimeType: 'application/pdf',
     buffer: Buffer.from('This is not a PDF.'),
   });
-  await expect(page.getByRole('alert')).toHaveText('The selected file has no PDF header.');
+  await expect(page.getByRole('alert')).toHaveText('This file is not a PDF.');
 
   await page.getByRole('button', { name: 'Academic sample' }).click();
   const source = page.getByRole('img', { name: 'Source page 1' });
@@ -52,4 +52,22 @@ test('renders the academic sample figure and recovers after an invalid selection
     ).data];
   });
   expect(pixels).toEqual([64, 110, 166, 255]);
+});
+
+test('shows what was filled into a form', async ({ page }) => {
+  await page.goto('/app');
+  await page.getByLabel('Local PDF').setInputFiles(fileURLToPath(
+    new URL('../apps/web/public/fixtures/annotations.pdf', import.meta.url),
+  ));
+  const source = page.getByRole('img', { name: 'Source page 1' });
+  await expect(source).toBeVisible();
+  // The entry "420 a month" stands between 54 and 194 points from the left, 140 to 160 from the top.
+  await expect.poll(() => source.evaluate((element: HTMLCanvasElement) => {
+    const context = element.getContext('2d');
+    if (!context) throw new Error('Missing canvas context');
+    const scale = element.width / 360;
+    const { data } = context.getImageData(54 * scale, 140 * scale, 140 * scale, 20 * scale);
+    return data.filter((value, index) => index % 4 === 0 && value < 100).length;
+  })).toBeGreaterThan(50);
+  await expect(page.locator('pre')).not.toContainText('420');
 });

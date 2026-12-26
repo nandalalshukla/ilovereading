@@ -1,0 +1,49 @@
+{
+  "fixture": "mixed-scan.pdf",
+  "pages": 4,
+  "excluded": [],
+  "warnings": {
+    "1": [
+      "ocr-required"
+    ],
+    "2": [
+      "ocr-required"
+    ]
+  },
+  "blocks": [
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "The station is open."
+    },
+    {
+      "type": "region",
+      "kind": "page",
+      "pageIndex": 1,
+      "bbox": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "contains": []
+    },
+    {
+      "type": "heading",
+      "pageIndex": 2,
+      "text": "Field notes"
+    },
+    {
+      "type": "region",
+      "kind": "figure",
+      "pageIndex": 2,
+      "bbox": [
+        0.0771,
+        0.2445,
+        0.9229,
+        0.4167
+      ],
+      "contains": []
+    }
+  ]
+}

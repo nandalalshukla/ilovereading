@@ -69,12 +69,12 @@ function checkWorker() {
 
 export function checkBrowser() {
   return runChecks([
-    ['Secure context', () => window.isSecureContext],
-    ['Canvas 2D', () => Boolean(document.createElement('canvas').getContext('2d'))],
-    ['WebAssembly', () => typeof WebAssembly === 'object'],
-    ['Service worker API', () => 'serviceWorker' in navigator],
-    ['Dedicated worker round trip', checkWorker],
-    ['IndexedDB write and read', checkIndexedDB],
-    ['Origin private file write and read', checkPrivateFiles],
+    ['Secure connection', () => window.isSecureContext],
+    ['Drawing pages', () => Boolean(document.createElement('canvas').getContext('2d'))],
+    ['Text recognition', () => typeof WebAssembly === 'object'],
+    ['Offline use', () => 'serviceWorker' in navigator],
+    ['Work in the background', checkWorker],
+    ['Saving data', checkIndexedDB],
+    ['Saving files', checkPrivateFiles],
   ]);
 }

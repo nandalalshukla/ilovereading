@@ -2,29 +2,238 @@
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
   line-height: 1.5;
+
+  /* Neutral lab tokens. Panels use these instead of their own colours. */
+  --surface: light-dark(#fbfaf7, #17181a);
+  --surface-raised: light-dark(#ffffff, #202225);
+  --text: light-dark(#1f2023, #ecebe6);
+  --text-muted: light-dark(#5a5c62, #a9abb1);
+  --line: light-dark(#d9d6cd, #393c41);
+  --accent: light-dark(#1d5f5a, #7cc7bf);
+  --accent-text: light-dark(#ffffff, #10211f);
+  --danger: light-dark(#a02a1f, #f2a096);
+  --radius: .375rem;
 }
 
 body {
   margin: 0;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.lab-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .5rem 2rem;
+  /* Lines the title up with the content below it. */
+  padding-block: 1rem;
+  padding-inline: max(clamp(1rem, 5vw, 3rem), calc((100% - 72rem) / 2));
+  border-block-end: 1px solid var(--line);
+}
+
+.lab-header h1 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.lab-header nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem clamp(.7rem, 3.4vw, 1.25rem);
+}
+
+.lab-header a {
+  padding-block: .4rem;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+/* All views fit in one row on a phone, also where the system font is wide. */
+@media (max-width: 24rem) {
+  .lab-header nav {
+    column-gap: .5rem;
+    font-size: .875rem;
+  }
+}
+
+.lab-header a:hover {
+  color: var(--text);
+}
+
+.lab-header a[aria-current] {
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--accent);
 }
 
 main {
-  max-inline-size: 56rem;
+  max-inline-size: 72rem;
   margin-inline: auto;
-  padding: clamp(1rem, 5vw, 3rem);
+  padding-block: clamp(1.25rem, 4vw, 2.5rem) 3rem;
+  padding-inline: clamp(1rem, 5vw, 3rem);
+}
+
+main a {
+  color: var(--accent);
+  text-underline-offset: .2em;
 }
 
 section {
-  margin-block: 2rem;
+  margin-block: 2.5rem;
 }
+
+.lab-view > section,
+.lab-view > div > section {
+  margin-block-start: 0;
+}
+
+section > p {
+  max-inline-size: 46rem;
+}
+
+/* An announcement area takes no room until it has something to say. */
+[role='status']:empty {
+  margin-block: 0;
+}
+
+h2 {
+  margin-block: 0 .75rem;
+  font-size: 1.375rem;
+  line-height: 1.3;
+}
+
+h3 {
+  font-size: 1.0625rem;
+  line-height: 1.35;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* These receive focus from scripts only, to mark a place on the page. */
+.lab-view:focus,
+:is(h2, h3)[tabindex='-1']:focus {
+  outline: none;
+}
+
+:where(main) [role='alert'] {
+  color: var(--danger);
+}
+
+progress {
+  accent-color: var(--accent);
+}
+
+/* Buttons. The button inside a file input looks the same as any other. */
 
 button,
 input {
   font: inherit;
 }
 
-button {
-  padding: .5rem .9rem;
+button,
+input::file-selector-button {
+  min-block-size: 2.5rem;
+  padding: .35rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled, [aria-disabled='true']),
+input:hover:not(:disabled, [aria-disabled='true'])::file-selector-button {
+  border-color: var(--text-muted);
+}
+
+button:is(:disabled, [aria-disabled='true']),
+input:is(:disabled, [aria-disabled='true'])::file-selector-button {
+  color: var(--text-muted);
+  opacity: .55;
+  cursor: default;
+}
+
+button[aria-expanded='true'],
+button[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* The main action of a view. In views that open files it is the file input. */
+button.primary,
+input::file-selector-button {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+button.primary:hover:not(:disabled, [aria-disabled='true']),
+input:hover:not(:disabled, [aria-disabled='true'])::file-selector-button {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 88%, var(--text));
+}
+
+button.primary:is(:disabled, [aria-disabled='true']),
+input:is(:disabled, [aria-disabled='true'])::file-selector-button {
+  color: var(--accent-text);
+}
+
+button.danger {
+  color: var(--danger);
+}
+
+button.danger:hover:not(:disabled, [aria-disabled='true']) {
+  border-color: var(--danger);
+}
+
+button.danger.primary {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--accent-text);
+}
+
+/* The views empty the input after each choice, so its own "No file chosen" would be wrong. */
+input[type='file'] {
+  justify-self: start;
+  /* Takes back the room Chromium keeps for that text. */
+  margin-inline-end: -4px;
+  border-radius: var(--radius);
+  font-size: 0;
+}
+
+input::file-selector-button {
+  margin: 0;
+  font: 1rem/1.2 system-ui, sans-serif;
+}
+
+input:is([type='text'], [type='number']) {
+  box-sizing: border-box;
+  min-block-size: 2.5rem;
+  padding-inline: .75rem;
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+@media (pointer: coarse), (max-width: 40rem) {
+  button,
+  input::file-selector-button,
+  input:is([type='text'], [type='number']) {
+    min-block-size: 2.75rem;
+  }
+
+  .lab-header a {
+    padding-block: .65rem;
+  }
+}
+
+dl {
+  max-inline-size: 36rem;
 }
 
 dl > div {
@@ -32,12 +241,13 @@ dl > div {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: .25rem 1rem;
-  border-block-end: 1px solid GrayText;
+  border-block-end: 1px solid var(--line);
   padding-block: .5rem;
 }
 
 dd {
   margin: 0;
+  color: var(--text-muted);
 }
 
 .controls {
@@ -45,6 +255,15 @@ dd {
   align-items: center;
   flex-wrap: wrap;
   gap: .75rem;
+}
+
+.controls + .controls {
+  margin-block-start: .75rem;
+}
+
+/* Buttons beside a labelled input line up with the input, not with its label. */
+.controls:has(> label) {
+  align-items: end;
 }
 
 .controls label {

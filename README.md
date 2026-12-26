@@ -24,7 +24,7 @@ pnpm test:e2e
 
 To use an existing compatible Chromium, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its binary path. Browser tests start their own server from the production build. Vite's production output is `apps/web/dist`.
 
-For the offline feasibility lab, run `pnpm build` and `pnpm preview`, open `/app` on the preview origin, and select **Prepare offline lab**. After the lab reports that assets are available, reopen it offline in the same browser profile and select a local scan. Use **Rotate source left** for a sideways scan.
+To try the app offline, run `pnpm build` and `pnpm preview`, open `/app` on the preview origin, and select **Save for offline use**. When it says “Ready to use offline.”, disconnect, reopen it in the same browser profile and open a local PDF. A later build is saved beside the current one and starts once all tabs of the app are closed. In the Inspect view, use **Rotate source left** for a sideways scan.
 
 ## Continue from here
 

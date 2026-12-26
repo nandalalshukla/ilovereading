@@ -1,0 +1,69 @@
+{
+  "fixture": "rows.pdf",
+  "pages": 2,
+  "excluded": [],
+  "warnings": {},
+  "blocks": [
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "Adit"
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "A level passage into a mine, cut from the side of the hill."
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "Bilge"
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "The lowest part inside a ship, where water collects and is pumped out."
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "Coping"
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "The top course of a wall, sloped so that the rain runs off it."
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "Dormer"
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "An upright window in a sloping roof, with a small roof of its own."
+    },
+    {
+      "type": "region",
+      "kind": "table",
+      "pageIndex": 1,
+      "bbox": [
+        0.15,
+        0.1333,
+        0.7222,
+        0.2593
+      ],
+      "contains": [
+        "Bread",
+        "2.40",
+        "Butter",
+        "3.10",
+        "Smoked herring",
+        "5.75",
+        "Tea",
+        "1.90"
+      ]
+    }
+  ]
+}

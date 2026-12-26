@@ -1,0 +1,24 @@
+{
+  "fixture": "single-column.pdf",
+  "pages": 2,
+  "excluded": [],
+  "warnings": {},
+  "blocks": [
+    {
+      "type": "heading",
+      "level": 1,
+      "pageIndex": 0,
+      "text": "A Walk Before Dawn"
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 0,
+      "text": "Rain softened the path to the old bridge. Mira stopped to watch the river."
+    },
+    {
+      "type": "paragraph",
+      "pageIndex": 1,
+      "text": "Beyond the bridge, a lamp lit the station."
+    }
+  ]
+}

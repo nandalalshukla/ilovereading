@@ -12,11 +12,11 @@ type Status =
   | { kind: 'cancelled' | 'timeout' | 'error' };
 
 const classificationMessages: Record<OcrSelection, string> = {
-  scanned: 'The text layer contains no usable text. This page has raster images.',
-  mixed: 'This page has digital text and raster images. Run OCR to inspect raster text.',
-  digital: 'Digital text found. Automatic OCR was skipped.',
-  'no-raster': 'No raster images or usable digital text were found. Automatic OCR was skipped.',
-  unknown: 'Page classification is uncertain. Run OCR to inspect the source preview.',
+  scanned: 'This page is a picture without usable text.',
+  mixed: 'This page has text and pictures. Run OCR to read words inside the pictures.',
+  digital: 'This page already has text. OCR was not needed.',
+  'no-raster': 'No pictures or usable text were found. OCR was not needed.',
+  unknown: 'We could not tell what this page holds. Run OCR to read the page preview.',
 };
 
 export function PageOcr({
@@ -52,7 +52,7 @@ export function PageOcr({
         crop.width = region.width;
         crop.height = region.height;
         const context = crop.getContext('2d');
-        if (!context) throw new Error('Could not allocate a raster crop.');
+        if (!context) throw new Error('Could not copy the picture.');
         context.drawImage(canvas, region.x, region.y, region.width, region.height, 0, 0, crop.width, crop.height);
         image = crop;
       }
@@ -99,7 +99,7 @@ export function PageOcr({
   return (
     <section aria-labelledby="english-ocr">
       <h3 id="english-ocr">English OCR</h3>
-      <p>{region ? 'OCR is limited to the raster region. Digital text is shown separately.' : classificationMessages[selection]}</p>
+      <p>{region ? 'OCR reads only the picture on this page. The other text is shown above.' : classificationMessages[selection]}</p>
       {status.kind === 'running' && <p role="status">Recognizing English text…</p>}
       <div className="controls">
         <button type="button" onClick={status.kind === 'running' ? cancel : () => void start()}>
@@ -110,10 +110,10 @@ export function PageOcr({
         )}
       </div>
       {status.kind === 'error' && (
-        <p role="alert">English OCR could not finish. Check that the local OCR assets are available and retry.</p>
+        <p role="alert">OCR could not finish. Check that the app finished downloading, then try again.</p>
       )}
       {status.kind === 'timeout' && (
-        <p role="alert">English OCR timed out. Retry or inspect the source preview.</p>
+        <p role="alert">OCR took too long. Try again, or read the page preview.</p>
       )}
       {status.kind === 'cancelled' && <p role="status">OCR cancelled.</p>}
       {status.kind === 'complete' && (
@@ -121,11 +121,11 @@ export function PageOcr({
           <p role="status">OCR complete.</p>
           {status.result.text.trim() ? (
             <>
-              <p>OCR can misread words. Compare the result with the source preview.</p>
+              <p>OCR can misread words. Compare the result with the page preview.</p>
               <pre>{status.result.text}</pre>
               <details>
                 <summary>Sample OCR word positions</summary>
-                <p>Pixel bounds in the source preview, measured from its top-left corner.</p>
+                <p>Positions in pixels, measured from the top-left corner of the page preview.</p>
                 <ul>
                   {status.result.words.slice(0, 12).map(({ text, bbox, confidence }, index) => (
                     <li key={index}>
@@ -135,7 +135,7 @@ export function PageOcr({
                 </ul>
               </details>
             </>
-          ) : <p>OCR found no English text. Check the source preview.</p>}
+          ) : <p>OCR found no English text. Check the page preview.</p>}
         </>
       )}
     </section>
